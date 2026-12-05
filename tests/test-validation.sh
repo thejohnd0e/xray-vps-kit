@@ -46,6 +46,7 @@ if [[ $selected != malicious-and-missing-inputs ]]; then
     assert_success 'valid schema accepted' xvk_state_validate "$scratch/state.json"
     assert_eq amd64 "$(xvk_platform debian 12 x86_64)" 'Debian amd64 mapped'
     assert_eq amd64 "$(xvk_platform ubuntu 22.04 amd64)" 'Ubuntu amd64 mapped'
+    assert_eq amd64 "$(xvk_platform ubuntu 26.04 amd64)" 'Ubuntu 26.04 amd64 mapped'
     assert_eq arm64 "$(xvk_platform debian 13 aarch64)" 'Debian arm64 mapped'
     assert_eq arm64 "$(xvk_platform ubuntu 24.04 arm64)" 'Ubuntu arm64 mapped'
     assert_success 'value present' xvk_require_value --port 443

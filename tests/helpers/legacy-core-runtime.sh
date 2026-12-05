@@ -37,7 +37,7 @@ LOCK
     state="$root/etc/xray-vps-kit/state.json"
     bundle=$(jq -r --arg digest "$digest" '.installed | .kitVersion+"-"+.coreVersion+"-"+$digest' "$state")
     mv "$directory" "$root/opt/xray-vps-kit/releases/$bundle"
-    rm "$root/opt/xray-vps-kit/current" "$root/usr/local/bin/xray"
+    rm -f "$root/opt/xray-vps-kit/current" "$root/usr/local/bin/xray" "$root/usr/local/bin/block-ping"
     ln -s "releases/$bundle" "$root/opt/xray-vps-kit/current"
     temporary=$(mktemp "$root/etc/xray-vps-kit/.legacy-state.XXXXXXXX")
     jq --arg digest "$digest" --arg bundle "$bundle" \

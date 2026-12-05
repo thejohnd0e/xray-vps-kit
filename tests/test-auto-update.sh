@@ -72,7 +72,7 @@ if [[ $selected == all || $selected == core ]]; then
         xvk_with_lock "$root/run/lock/xray-vps-kit.lock" xvk_core_apply_locked "$root" "$scratch/candidate" "$base" false xvk_service_hook
     fixture="$scratch/new-kit"
     mkdir "$fixture"
-    cp "$PROJECT_DIR/VERSION" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/update.sh" "$fixture/"
+    cp "$PROJECT_DIR/VERSION" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/block-ping" "$PROJECT_DIR/update.sh" "$fixture/"
     cp -a "$PROJECT_DIR/lib" "$PROJECT_DIR/releases" "$PROJECT_DIR/templates" "$fixture/"
     printf '0.2.0\n' > "$fixture/VERSION"
     assert_success 'manual kit upgrade keeps a newer automatically installed core' \

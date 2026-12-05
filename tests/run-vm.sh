@@ -171,7 +171,7 @@ wait_for_guest() {
 push_tree() {
     local archive
     archive=$(bash "$project/tests/download-core.sh" --arch amd64)
-    tar -C "$project" -cf "$scratch/source.tar" install.sh uninstall.sh update.sh xray-client VERSION lib templates releases tests/helpers tests/vm
+    tar -C "$project" -cf "$scratch/source.tar" install.sh uninstall.sh update.sh xray-client block-ping VERSION lib templates releases tests/helpers tests/vm
     gssh 'rm -rf ~/xvk-vm && mkdir -p ~/xvk-vm && tar -xf - -C ~/xvk-vm' < "$scratch/source.tar"
     gssh 'cat > ~/xvk-core.zip' < "$archive"
 }

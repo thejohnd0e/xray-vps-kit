@@ -89,7 +89,7 @@ if [[ $selected == all || $selected == sandbox-ownership ]]; then
 
     kit="$scratch/kit-0.2.0"
     mkdir -p "$kit"
-    cp "$PROJECT_DIR/xray-client" "$PROJECT_DIR/update.sh" "$kit/"
+    cp "$PROJECT_DIR/xray-client" "$PROJECT_DIR/block-ping" "$PROJECT_DIR/update.sh" "$kit/"
     cp -a "$PROJECT_DIR/lib" "$PROJECT_DIR/releases" "$PROJECT_DIR/templates" "$kit/"
     printf '0.2.0\n' > "$kit/VERSION"
     assert_success 'update beside the fixture' bash "$kit/update.sh" --root "$kit_root" --archive "$archive"

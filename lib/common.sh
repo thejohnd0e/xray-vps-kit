@@ -77,7 +77,7 @@ xvk_validate_target() {
 xvk_platform() {
     (( $# == 3 )) || return 1
     case "$1:$2" in
-        debian:12|debian:13|ubuntu:22.04|ubuntu:24.04) ;;
+        debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
         *)
             # Escape hatch for derivatives and newer releases; nothing here is tested on them.
             [[ ${XVK_ALLOW_UNSUPPORTED_OS:-} == 1 ]] || { xvk_error 'Unsupported operating system'; return 1; }
@@ -144,3 +144,18 @@ xvk_private_temp() {
     [[ -d $parent ]] && xvk_no_symlink_path "$parent" || return 1
     (umask 077; mktemp -- "$parent/.xvk.XXXXXXXXXX")
 }
+
+xvk_probe_target() (
+    local target=$1 sni=$2 output
+    output=$(mktemp) || exit 1
+    trap 'rm -f -- "$output"' EXIT
+    if ! timeout 12 openssl s_client -connect "$target" -servername "$sni" \
+        -verify_hostname "$sni" -verify_return_error -tls1_3 -alpn h2 \
+        < /dev/null > "$output" 2>&1; then
+        xvk_error 'Target TLS/certificate probe failed'; exit 1
+    fi
+    if ! grep -q 'TLSv1.3' "$output" || ! grep -q 'ALPN protocol: h2' "$output" ||
+        ! grep -q 'Verify return code: 0 (ok)' "$output"; then
+        xvk_error 'Target must support verified TLS1.3 and h2'; exit 1
+    fi
+)

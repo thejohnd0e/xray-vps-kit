@@ -34,7 +34,7 @@ xvk_update_validate_checkout() {
     [[ $(cat "$project/VERSION") =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { xvk_error 'Invalid kit VERSION'; return 1; }
     xvk_release_validate_lock "$project/releases/xray.lock.json" || { xvk_error 'Invalid source release lock'; return 1; }
     xvk_regular_file "$project/templates/xray-vps-kit.service" || { xvk_error 'Missing or unsafe service unit'; return 1; }
-    for file in "$project/xray-client" "$project"/lib/*.sh; do
+    for file in "$project/xray-client" "$project/block-ping" "$project"/lib/*.sh; do
         xvk_regular_file "$file" && bash -n "$file" || { xvk_error 'Invalid candidate manager shell syntax'; return 1; }
     done
 }
@@ -68,7 +68,7 @@ xvk_update_build_candidate() (
         if xvk_update_version_lt "${pinned_core#v}" "${installed_core#v}"; then
             source_project="$temporary/effective-source"
             mkdir "$source_project" || exit 1
-            cp "$project/VERSION" "$project/xray-client" "$source_project/" || exit 1
+            cp "$project/VERSION" "$project/xray-client" "$project/block-ping" "$source_project/" || exit 1
             cp -a "$project/lib" "$project/releases" "$project/templates" "$source_project/" || exit 1
             cp "$root/opt/xray-vps-kit/current/releases/xray.lock.json" "$source_project/releases/xray.lock.json" || exit 1
             printf 'Keeping newer installed Xray-core %s while updating the kit.\n' "$installed_core" >&2

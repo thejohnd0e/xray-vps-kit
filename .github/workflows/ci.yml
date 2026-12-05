@@ -41,11 +41,9 @@ jobs:
       - name: Real REALITY traffic (network namespace)
         run: sudo env "PATH=$PATH" bash tests/run.sh --suite e2e
 
-  # Debian is a primary target. Sandbox suites run as root inside the official images; this
-  # job is advisory until it has proven stable (the privileged e2e suite stays on the VMs).
+  # Debian 12/13 sandbox suites are required checks (privileged e2e runs on Ubuntu and in VMs).
   debian:
     runs-on: ubuntu-latest
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:

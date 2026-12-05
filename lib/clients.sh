@@ -35,25 +35,25 @@ xvk_client_list_json() {
 }
 
 xvk_client_mutate() {
-    local root=${1%/} operation=${2:-} name=${3:-} lock
+    local root=${1%/} operation=${2:-} name=${3:-} extra=${4:-} lock
     lock="${root%/}/run/lock/xray-vps-kit.lock"
     # State is read, checked and rendered only after the shared lock is held, so
     # concurrent mutations queue instead of racing on a stale generation. One
     # mutation can take several seconds on a slow host, so wait longer than the
     # generic short-operation default before giving up.
-    XVK_LOCK_TIMEOUT=${XVK_LOCK_TIMEOUT:-60} xvk_with_lock "$lock" xvk_client_mutate_locked "$root" "$operation" "$name"
+    XVK_LOCK_TIMEOUT=${XVK_LOCK_TIMEOUT:-60} xvk_with_lock "$lock" xvk_client_mutate_locked "$root" "$operation" "$name" "$extra"
 }
 
 xvk_client_mutate_locked() (
     set -euo pipefail
-    local root=${1%/} operation=${2:-} name=${3:-}
+    local root=${1%/} operation=${2:-} name=${3:-} extra=${4:-}
     local cfg stage='' client bundle core firewall old_firewall added6=false
     cfg="${root%/}/etc/xray-vps-kit"
     # Reads the dynamically scoped locals at EXIT; only the exact stage path
     # this invocation created is ever removed.
     trap 'if [[ -n ${stage:-} && $stage == "$cfg"/.stage.* ]]; then rm -rf -- "$stage"; fi' EXIT
     xvk_client_require_install "$root" || exit 1
-    case $operation in ipv6on|ipv6off|endpoint) ;; *) xvk_validate_name "$name" || { xvk_error 'Invalid client name'; exit 1; } ;; esac
+    case $operation in ipv6on|ipv6off|endpoint|sni) ;; *) xvk_validate_name "$name" || { xvk_error 'Invalid client name'; exit 1; } ;; esac
     case $operation in
         ipv6on)
             if [[ $(jq -r '.ipv6 // false' "$cfg/state.json") == true ]]; then xvk_error 'IPv6 is already enabled'; exit 1; fi
@@ -64,6 +64,14 @@ xvk_client_mutate_locked() (
             # name carries the new address here; the server config does not contain it.
             xvk_validate_endpoint "$name" || { xvk_error 'Invalid endpoint (IPv4, IPv6 or DNS name)'; exit 1; }
             [[ $(jq -r .endpoint "$cfg/state.json") != "$name" ]] || { xvk_error 'Endpoint is already set to this address'; exit 1; } ;;
+        sni)
+            # name carries the SNI hostname and extra carries the HOST:PORT target.
+            xvk_validate_host "$name" || { xvk_error 'Invalid SNI hostname'; exit 1; }
+            xvk_validate_target "$extra" || { xvk_error 'Invalid target (HOST:PORT)'; exit 1; }
+            if [[ $(jq -r .serverName "$cfg/state.json") == "$name" && $(jq -r .target "$cfg/state.json") == "$extra" ]]; then
+                xvk_error 'SNI and target are already set to these values'; exit 1
+            fi
+            xvk_probe_target "$extra" "$name" || exit 1 ;;
         add)
             if jq -e --arg name "$name" 'any(.clients[]; .name==$name)' "$cfg/state.json" > /dev/null; then
                 xvk_error 'Client name already exists'; exit 1
@@ -97,7 +105,10 @@ xvk_client_mutate_locked() (
         ipv6on)
             jq '.generation+=1 | .ipv6=true' "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
         endpoint)
-            jq --arg endpoint "$name" '.generation+=1 | .endpoint=$endpoint'                 "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
+            jq --arg endpoint "$name" '.generation+=1 | .endpoint=$endpoint' "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
+        sni)
+            jq --arg sni "$name" --arg target "$extra" '.generation+=1 | .serverName=$sni | .target=$target' \
+                "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
         ipv6off)
             jq '.generation+=1 | del(.ipv6)' "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
     esac
@@ -150,6 +161,15 @@ xvk_client_endpoint() {
     local root=${1%/} address=${2:-}
     [[ -n $address ]] || { xvk_error 'Use: xray-client endpoint ADDR'; return 1; }
     xvk_client_mutate "$root" endpoint "$address"
+}
+
+# xray-client sni DNS [--target HOST:PORT]: change the REALITY SNI and target. Probes TLS 1.3 + h2,
+# updates state/config, and restarts the service; clients must re-import profiles when SNI changes.
+xvk_client_sni() {
+    local root=${1%/} sni=${2:-} target=${3:-}
+    [[ -n $sni ]] || { xvk_error 'Use: xray-client sni DNS [--target HOST:PORT]'; return 1; }
+    [[ -n $target ]] || target="$sni:443"
+    xvk_client_mutate "$root" sni "$sni" "$target"
 }
 
 # Undo a change that was killed half way (power loss, SIGKILL): restores the snapshot

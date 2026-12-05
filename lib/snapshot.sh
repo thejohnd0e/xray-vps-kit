@@ -77,7 +77,7 @@ xvk_snapshot_remove() {
 # longer pass the full ownership check. It is still provably ours when its own four files
 # match the hashes in its own manifest and nothing else is inside it.
 xvk_snapshot_intact() {
-    local snapshot=$1 manifest rel expected link
+    local snapshot=$1 manifest rel expected links
     [[ $snapshot =~ /backups/snapshot-[0-9]+-[a-f0-9]{16}$ ]] && xvk_no_symlink_path "$snapshot" || return 1
     manifest="$snapshot/etc/xray-vps-kit/ownership.json"
     xvk_private_file "$manifest" && jq -e '.schemaVersion==1' "$manifest" > /dev/null || return 1
@@ -86,8 +86,8 @@ xvk_snapshot_intact() {
         expected=$(jq -r --arg path "$rel" '[.files[]|select(.path==$path)|.sha256][0] // empty' "$manifest") || return 1
         [[ $expected =~ ^[a-f0-9]{64}$ && $(sha256sum "$snapshot/$rel" | cut -d ' ' -f 1) == "$expected" ]] || return 1
     done < <(xvk_owned_file_paths)
-    link=$(xvk_core_link_entry "$snapshot") || return 1
-    jq -e --argjson links "[$link]" '(.links // [])==$links' "$manifest" > /dev/null || return 1
+    links=$(xvk_core_link_entries "$snapshot") || return 1
+    jq -e --argjson links "$links" '(.links // [])==$links' "$manifest" > /dev/null || return 1
     [[ -L $snapshot/opt/xray-vps-kit/current ]]
 }
 
@@ -97,9 +97,7 @@ xvk_snapshot_remove_leaves() {
         etc/systemd/system/xray-vps-kit.service etc/xray-vps-kit \
         etc/xray-vps-kit/config.json etc/xray-vps-kit/state.json etc/xray-vps-kit/ownership.json \
         opt opt/xray-vps-kit opt/xray-vps-kit/current usr usr/local usr/local/bin usr/local/bin/xray-client
-        if jq -e 'has("links")' "$snapshot/etc/xray-vps-kit/ownership.json" > /dev/null; then
-            printf '%s\n' usr/local/bin/xray
-        fi
+        jq -r '.links[]?.path // empty' "$snapshot/etc/xray-vps-kit/ownership.json"
     } | LC_ALL=C sort)
     listing=$(find "$snapshot" -mindepth 1 -printf '%P\n' | LC_ALL=C sort) || return 1
     [[ $listing == "$expected" ]] || return 1

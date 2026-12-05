@@ -81,6 +81,33 @@ if [[ $selected != failed-add-and-remove && $selected != concurrent-mutations ]]
     bash "$manager" doctor > "$scratch/doctor-endpoint" 2>&1 || true
     assert_success 'doctor still verifies state and manifest after an endpoint change' grep -q -F '[ok]   installed state and manifest' "$scratch/doctor-endpoint"
     assert_success 'doctor still matches config to state after an endpoint change' grep -q -F '[ok]   configuration matches installed state' "$scratch/doctor-endpoint"
+    # SNI and target change: probes TLS 1.3 + h2, updates state and config, keeps identities.
+    generation=$(jq .generation "$state")
+    tablet_before=$(jq -c '.clients[]|select(.name=="tablet")' "$state")
+    assert_success 'sni change commits with implicit :443 target' bash "$manager" sni example.org
+    assert_eq example.org "$(jq -r .serverName "$state")" 'sni change records serverName in state'
+    assert_eq example.org:443 "$(jq -r .target "$state")" 'sni change records implicit target in state'
+    assert_eq example.org "$(jq -r '.inbounds[0].streamSettings.realitySettings.serverNames[0]' "$config")" 'sni change updates config serverNames'
+    assert_eq example.org:443 "$(jq -r '.inbounds[0].streamSettings.realitySettings.target' "$config")" 'sni change updates config target'
+    assert_eq "$((generation + 1))" "$(jq .generation "$state")" 'sni change advances the generation once'
+    assert_eq "$tablet_before" "$(jq -c '.clients[]|select(.name=="tablet")' "$state")" 'sni change keeps client identities'
+    assert_success 'show prints the new sni' bash -c "bash '$manager' show tablet | grep -q -F 'sni=example.org&'"
+    assert_success 'sni change accepts an explicit --target' bash "$manager" sni example.org --target cdn.example.org:8443
+    assert_eq example.org "$(jq -r .serverName "$state")" 'explicit target keeps serverName'
+    assert_eq cdn.example.org:8443 "$(jq -r .target "$state")" 'explicit target updates target'
+    assert_eq cdn.example.org:8443 "$(jq -r '.inbounds[0].streamSettings.realitySettings.target' "$config")" 'explicit target updates config target'
+    assert_failure 'same sni and target twice is refused' bash "$manager" sni example.org --target cdn.example.org:8443
+    assert_failure 'invalid sni is refused' bash "$manager" sni 'bad/host'
+    assert_failure 'invalid target is refused' bash "$manager" sni example.net --target example.net:0
+    assert_failure 'missing sni argument is refused' bash "$manager" sni
+    assert_failure 'sni with trailing --target without value is refused' bash "$manager" sni example.net --target
+    export XVK_TEST_TARGET_OK=false
+    assert_failure 'sni with failing TLS target probe is refused' bash "$manager" sni unreachable.example
+    export XVK_TEST_TARGET_OK=true
+    assert_eq cdn.example.org:8443 "$(jq -r .target "$state")" 'refused sni changes leave target alone'
+    bash "$manager" doctor > "$scratch/doctor-sni" 2>&1 || true
+    assert_success 'doctor verifies state and manifest after sni change' grep -q -F '[ok]   installed state and manifest' "$scratch/doctor-sni"
+    assert_success 'doctor matches config to state after sni change' grep -q -F '[ok]   configuration matches installed state' "$scratch/doctor-sni"
 fi
 if [[ $selected != add-list-show-remove && $selected != concurrent-mutations ]]; then
     before=$(sha256sum "$state")

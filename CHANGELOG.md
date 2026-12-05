@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+
+- `xray-client endpoint ADDR` changes the address written into client profiles after the server IP changes, through the normal transaction (state, ownership manifest and `doctor` stay consistent; no hand-editing of `state.json`). The server config is unchanged; the service restarts.
+- `xray-client sni DNS [--target HOST:PORT]` changes the REALITY SNI and target after probing TLS 1.3 and h2, through the normal transaction; the service restarts and clients must re-import profiles when SNI changes.
+- `block-ping` is bundled and exposed at `/usr/local/bin/block-ping` as an owned symlink alongside `/usr/local/bin/xray` (installed, updated, rolled back and removed on uninstall; active `block-ping` rules/unit remain independent).
+- Ubuntu 26.04 LTS added to the supported platform list.
+- Debian 12/13 CI job is now a required check.
+
 ## 0.1.4
 
 - Pinned Xray-core moves from v26.10.31 to v26.11.9.
@@ -7,10 +15,6 @@
 ## 0.1.3
 
 - Pinned Xray-core moves from v26.10.21 to v26.10.31.
-
-## Unreleased
-
-- `xray-client endpoint ADDR` changes the address written into client profiles after the server IP changes, through the normal transaction (state, ownership manifest and `doctor` stay consistent; no hand-editing of `state.json`). The server config is unchanged; the service restarts.
 
 ## 0.1.2
 

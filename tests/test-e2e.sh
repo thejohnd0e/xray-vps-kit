@@ -142,7 +142,7 @@ if [[ $selected == all || $selected == connect-and-survive-update ]]; then
     config_before=$(sha256sum "$cfg/config.json")
     fixture="$scratch/bad-kit"
     mkdir "$fixture"
-    cp "$PROJECT_DIR/VERSION" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/update.sh" "$fixture/"
+    cp "$PROJECT_DIR/VERSION" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/block-ping" "$PROJECT_DIR/update.sh" "$fixture/"
     cp -a "$PROJECT_DIR/lib" "$PROJECT_DIR/releases" "$PROJECT_DIR/templates" "$fixture/"
     printf '0.2.0\n' > "$fixture/VERSION"
     printf 'if then invalid shell syntax\n' > "$fixture/xray-client"

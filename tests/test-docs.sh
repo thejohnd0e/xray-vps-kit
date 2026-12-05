@@ -135,6 +135,7 @@ if [[ $selected == all || $selected == documented-lifecycle-and-links ]]; then
     root=$(mktemp -d "$scratch/root.XXXXXXXX")
     assert_success 'documented install with --first-client' xvk_test_install "$root" "$archive" --first-client user_01
     assert_success 'documented xray version command works through PATH' env PATH="$root/usr/local/bin:$PATH" xray version
+    assert_success 'documented block-ping help command works through PATH' env PATH="$root/usr/local/bin:$PATH" block-ping help
     manager="$root/usr/local/bin/xray-client"
     bash "$manager" show user_01 > "$scratch/show"
     assert_success 'show prints a URI' grep -q '^vless://' "$scratch/show"

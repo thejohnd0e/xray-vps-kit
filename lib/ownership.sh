@@ -1,46 +1,74 @@
 #!/usr/bin/env bash
 
-# A stable, root-relative link follows selection without exposing a second core.
+# Stable, root-relative links follow selection without exposing a second core.
 xvk_core_link_target() { printf '%s\n' '../../../opt/xray-vps-kit/current/xray'; }
+xvk_block_ping_link_target() { printf '%s\n' '../../../opt/xray-vps-kit/current/block-ping'; }
 
 # Empty output means absent; any existing foreign file/link is an error. Never
 # dereference the leaf: stages and retained snapshots may have dangling links.
-xvk_core_link_entry() {
-    local root=${1%/} link target
-    link="$root/usr/local/bin/xray"
+xvk_owned_link_entry() {
+    local root=${1%/} rel=$2 target=$3 label=$4 link
+    link="$root/$rel"
     [[ -e $link || -L $link ]] || return 0
     xvk_no_symlink_path "$root/usr/local/bin" || return 1
-    target=$(xvk_core_link_target) || return 1
     [[ -L $link && $(readlink "$link") == "$target" && $(stat -c %u "$link") == "$EUID" ]] || {
-        xvk_error "Foreign or changed Xray command: $link"; return 1;
+        xvk_error "Foreign or changed $label command: $link"; return 1;
     }
-    jq -cn --arg target "$target" --argjson uid "$EUID" \
-        '{path:"usr/local/bin/xray",target:$target,uid:$uid}'
+    jq -cn --arg path "$rel" --arg target "$target" --argjson uid "$EUID" \
+        '{path:$path,target:$target,uid:$uid}'
+}
+
+xvk_core_link_entries() {
+    local root=${1%/} entries='' xray_entry block_ping_entry
+    xray_entry=$(xvk_owned_link_entry "$root" usr/local/bin/xray "$(xvk_core_link_target)" 'Xray') || return 1
+    block_ping_entry=$(xvk_owned_link_entry "$root" usr/local/bin/block-ping "$(xvk_block_ping_link_target)" 'block-ping') || return 1
+    [[ -z $xray_entry ]] || entries+="$xray_entry"$'\n'
+    [[ -z $block_ping_entry ]] || entries+="$block_ping_entry"$'\n'
+    if [[ -z $entries ]]; then
+        printf '[]\n'
+    else
+        jq -cs '.' <<< "$entries"
+    fi
 }
 
 xvk_core_link_create() {
-    local root=${1%/}
+    local root=${1%/} path
     xvk_no_symlink_path "$root/usr/local/bin" || return 1
-    ln -sT -- "$(xvk_core_link_target)" "$root/usr/local/bin/xray"
+    for path in "$root/usr/local/bin/xray" "$root/usr/local/bin/block-ping"; do
+        [[ ! -e $path && ! -L $path ]] || { xvk_error "Existing command conflicts with install: $path"; return 1; }
+    done
+    ln -sT -- "$(xvk_core_link_target)" "$root/usr/local/bin/xray" &&
+        ln -sT -- "$(xvk_block_ping_link_target)" "$root/usr/local/bin/block-ping"
 }
 
 # Both ends were ownership-validated before transaction writes. Still refuse a
 # changed destination here rather than overwriting/removing a replacement.
 xvk_core_link_sync() {
-    local source=${1%/} destination=${2%/} wanted current
-    wanted=$(xvk_core_link_entry "$source") || return 1
-    current=$(xvk_core_link_entry "$destination") || return 1
-    if [[ -n $wanted && -z $current ]]; then
-        xvk_core_link_create "$destination" || return 1
-    elif [[ -z $wanted && -n $current ]]; then
+    local source=${1%/} destination=${2%/} wanted_xray wanted_bp current_xray current_bp
+    wanted_xray=$(xvk_owned_link_entry "$source" usr/local/bin/xray "$(xvk_core_link_target)" 'Xray') || return 1
+    wanted_bp=$(xvk_owned_link_entry "$source" usr/local/bin/block-ping "$(xvk_block_ping_link_target)" 'block-ping') || return 1
+    current_xray=$(xvk_owned_link_entry "$destination" usr/local/bin/xray "$(xvk_core_link_target)" 'Xray') || return 1
+    current_bp=$(xvk_owned_link_entry "$destination" usr/local/bin/block-ping "$(xvk_block_ping_link_target)" 'block-ping') || return 1
+    if [[ -n $wanted_xray && -z $current_xray ]]; then
+        xvk_no_symlink_path "$destination/usr/local/bin" &&
+            ln -sT -- "$(xvk_core_link_target)" "$destination/usr/local/bin/xray" || return 1
+    elif [[ -z $wanted_xray && -n $current_xray ]]; then
         rm -- "$destination/usr/local/bin/xray" || return 1
+    fi
+    if [[ -n $wanted_bp && -z $current_bp ]]; then
+        xvk_no_symlink_path "$destination/usr/local/bin" &&
+            ln -sT -- "$(xvk_block_ping_link_target)" "$destination/usr/local/bin/block-ping" || return 1
+    elif [[ -z $wanted_bp && -n $current_bp ]]; then
+        rm -- "$destination/usr/local/bin/block-ping" || return 1
     fi
 }
 
 xvk_core_link_remove() {
-    local root=${1%/} current
-    current=$(xvk_core_link_entry "$root") || return 1
-    [[ -z $current ]] || rm -- "$root/usr/local/bin/xray"
+    local root=${1%/} current_xray current_bp
+    current_xray=$(xvk_owned_link_entry "$root" usr/local/bin/xray "$(xvk_core_link_target)" 'Xray') || return 1
+    current_bp=$(xvk_owned_link_entry "$root" usr/local/bin/block-ping "$(xvk_block_ping_link_target)" 'block-ping') || return 1
+    [[ -z $current_xray ]] || rm -- "$root/usr/local/bin/xray" || return 1
+    [[ -z $current_bp ]] || rm -- "$root/usr/local/bin/block-ping"
 }
 
 xvk_owned_file_paths() {
@@ -57,7 +85,7 @@ xvk_owned_relative_path() {
 
 xvk_ownership_manifest() (
     set -euo pipefail
-    local root=${1%/} bundle_root=${2%/} state bundle bundle_link rel base file mode entries hash link firewall=${3:-null}
+    local root=${1%/} bundle_root=${2%/} state bundle bundle_link rel base file mode entries hash links firewall=${3:-null}
     jq -e ' .==null or (type=="object" and (keys==["backend","marker","port"]) and .backend=="ufw" and (.marker|test("^xray-vps-kit-[a-f0-9]{16}$")) and (.port|type=="number" and floor==. and .>=1 and .<=65535))' <<< "$firewall" > /dev/null || exit 1
     state="$root/etc/xray-vps-kit/state.json"
     xvk_state_validate "$state" || exit 1
@@ -68,7 +96,7 @@ xvk_ownership_manifest() (
     base="$bundle_root/opt/xray-vps-kit/releases/$bundle"
     [[ -d $base && -f $base/xray ]] && xvk_no_symlink_path "$base" || exit 1
     [[ -z $(find "$base" -type l -print -quit) ]] || exit 1
-    link=$(xvk_core_link_entry "$root") || exit 1
+    links=$(xvk_core_link_entries "$root") || exit 1
     umask 077
     entries=$(mktemp) || exit 1
     trap 'rm -f -- "$entries"' EXIT
@@ -88,7 +116,7 @@ xvk_ownership_manifest() (
             --arg mode "$mode" --argjson uid "$(stat -c %u "$file")" --argjson gid "$(stat -c %g "$file")" \
             '{path:$path,sha256:$hash,mode:$mode,uid:$uid,gid:$gid}' >> "$entries" || exit 1
     done < <({ xvk_owned_file_paths; find "$base" -type f -printf "opt/xray-vps-kit/releases/$bundle/%P\n"; } | LC_ALL=C sort)
-    jq -s --arg bundle "$bundle" --argjson firewall "$firewall" --argjson links "[$link]" \
+    jq -s --arg bundle "$bundle" --argjson firewall "$firewall" --argjson links "$links" \
         '{schemaVersion:1,bundleId:$bundle,files:.,firewallRule:$firewall} +
         (if ($links|length)>0 then {links:$links} else {} end)' "$entries"
 )
@@ -115,10 +143,12 @@ xvk_preserved_verify() (
     manifest="$root/etc/xray-vps-kit/ownership.json"
     xvk_private_file "$manifest" && xvk_state_validate "$root/etc/xray-vps-kit/state.json" || exit 1
     jq -e --arg bundle "$(jq -r .installed.bundleId "$root/etc/xray-vps-kit/state.json")" \
-        --arg target "$(xvk_core_link_target)" --argjson uid "$EUID" \
+        --arg target "$(xvk_core_link_target)" --arg bp_target "$(xvk_block_ping_link_target)" --argjson uid "$EUID" \
         'type=="object" and ((keys==["bundleId","files","firewallRule","schemaVersion"]) or
         (keys==["bundleId","files","firewallRule","links","schemaVersion"] and
-        .links==[{path:"usr/local/bin/xray",target:$target,uid:$uid}])) and .schemaVersion==1 and .bundleId==$bundle and
+        (.links==[{path:"usr/local/bin/xray",target:$target,uid:$uid}] or
+         .links==[{path:"usr/local/bin/xray",target:$target,uid:$uid},{path:"usr/local/bin/block-ping",target:$bp_target,uid:$uid}]))) and
+        .schemaVersion==1 and .bundleId==$bundle and
         (.files|type=="array" and length>=5 and all(.[]; type=="object" and (keys==["gid","mode","path","sha256","uid"]) and (.sha256|test("^[a-f0-9]{64}$"))))' "$manifest" > /dev/null || exit 1
     while IFS= read -r path; do xvk_owned_relative_path "$path" || exit 1; done < <(jq -r '.files[].path' "$manifest")
     for path in etc/xray-vps-kit/state.json etc/xray-vps-kit/config.json; do

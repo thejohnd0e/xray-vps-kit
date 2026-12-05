@@ -14,21 +14,6 @@ xvk_port_free() {
     [[ -z $listeners ]]
 }
 
-xvk_probe_target() (
-    local target=$1 sni=$2 output
-    output=$(mktemp) || exit 1
-    trap 'rm -f -- "$output"' EXIT
-    if ! timeout 12 openssl s_client -connect "$target" -servername "$sni" \
-        -verify_hostname "$sni" -verify_return_error -tls1_3 -alpn h2 \
-        < /dev/null > "$output" 2>&1; then
-        xvk_error 'Target TLS/certificate probe failed'; exit 1
-    fi
-    if ! grep -q 'TLSv1.3' "$output" || ! grep -q 'ALPN protocol: h2' "$output" ||
-        ! grep -q 'Verify return code: 0 (ok)' "$output"; then
-        xvk_error 'Target must support verified TLS1.3 and h2'; exit 1
-    fi
-)
-
 xvk_install_preflight() {
     local project=$1 value preserved ipv6
     : "${XVK_ROOT:?installer options must be parsed first}"
@@ -90,7 +75,7 @@ xvk_install_preflight() {
     xvk_validate_endpoint "$XVK_ENDPOINT" && xvk_validate_target "$XVK_TARGET" && xvk_port_free "$XVK_PORT" || return 1
     if [[ $XVK_RESTORE == true ]]; then xvk_probe_target "$XVK_TARGET" "$XVK_SNI" || return 1; fi
     if [[ $XVK_SANDBOX != true ]]; then
-        [[ ! -e /usr/local/bin/xray-client && ! -L /usr/local/bin/xray-client && ! -e /etc/systemd/system/xray-vps-kit.service && ! -L /etc/systemd/system/xray-vps-kit.service ]] || { xvk_error 'Runtime resources already exist'; return 1; }
+        [[ ! -e /usr/local/bin/xray-client && ! -L /usr/local/bin/xray-client && ! -e /usr/local/bin/block-ping && ! -L /usr/local/bin/block-ping && ! -e /etc/systemd/system/xray-vps-kit.service && ! -L /etc/systemd/system/xray-vps-kit.service ]] || { xvk_error 'Runtime resources already exist'; return 1; }
         [[ $XVK_RESTORE == true || ! -e /etc/xray-vps-kit ]] || { xvk_error 'State already exists; explicit --restore is required'; return 1; }
         [[ ! -e /usr/local/bin/xray && ! -L /usr/local/bin/xray && ! -e /usr/local/etc/xray && ! -e /etc/xray && ! -e /usr/local/x-ui && ! -e /etc/x-ui ]] || { xvk_error 'Foreign Xray installation found'; return 1; }
         xvk_service_account_check || return 1

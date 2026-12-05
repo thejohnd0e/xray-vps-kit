@@ -15,7 +15,7 @@ archive=$(bash "$TESTS_DIR/download-core.sh" --arch amd64)
 make_fixture_kit() {
     local destination=$1
     mkdir -p "$destination"
-    cp "$PROJECT_DIR/VERSION" "$PROJECT_DIR/xray-client" "$destination/"
+    cp "$PROJECT_DIR/VERSION" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/block-ping" "$destination/"
     cp -a "$PROJECT_DIR/lib" "$PROJECT_DIR/releases" "$PROJECT_DIR/templates" "$destination/"
     [[ ! -f $PROJECT_DIR/update.sh ]] || cp "$PROJECT_DIR/update.sh" "$destination/"
     printf '0.2.0\n' > "$destination/VERSION"
@@ -50,9 +50,12 @@ if [[ $selected == all || $selected == legacy-core-command ]]; then
     assert_success 'update migrates an existing install without an xray command' \
         bash "$fixture/update.sh" --root "$root" --archive "$archive"
     assert_success 'migrated xray command executes the selected core' env PATH="$root/usr/local/bin:$PATH" xray version
+    assert_success 'migrated block-ping command runs via PATH' env PATH="$root/usr/local/bin:$PATH" block-ping help
     assert_success 'migration records ownership of the command link' jq -e '.links[0].path=="usr/local/bin/xray"' "$manifest"
+    assert_success 'migration records ownership of the block-ping link' jq -e '.links[1].path=="usr/local/bin/block-ping"' "$manifest"
     assert_success 'rollback to pre-command snapshot succeeds' bash "$fixture/update.sh" --rollback --root "$root"
     assert_failure 'rollback to legacy snapshot removes the command link' test -L "$root/usr/local/bin/xray"
+    assert_failure 'rollback to legacy snapshot removes the block-ping link' test -L "$root/usr/local/bin/block-ping"
     assert_eq "$initial_bundle" "$(readlink "$root/opt/xray-vps-kit/current")" 'legacy rollback restores the previous core selection'
     assert_success 'legacy manifest remains readable after rollback' bash "$root/usr/local/bin/xray-client" list
     assert_success 'genuine legacy manager adds clients after migration and rollback' bash "$root/usr/local/bin/xray-client" add after-rollback

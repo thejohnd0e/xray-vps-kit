@@ -9,7 +9,7 @@ manage clients.
 
 ## Part of the VPS kit family
 
-`quality-vps-kit` is one of several independent tools for the same workflow: evaluate a VPS first, then set up VPN/proxy services on it.
+`xray-vps-kit` is one of several independent tools for the same workflow: evaluate a VPS first, then set up VPN/proxy services on it.
 
 | Project | Purpose |
 |---|---|
@@ -37,7 +37,7 @@ tunnel into your local network as a plain HTTP/SOCKS5 proxy.
 
 | | Minimum | Notes |
 |---|---|---|
-| OS | **Debian 12 or 13**, Ubuntu 22.04 / 24.04 | systemd and `apt` are required |
+| OS | **Debian 12 or 13**, Ubuntu 22.04 / 24.04 / 26.04 | systemd and `apt` are required (CI tests Ubuntu 22.04/24.04 and Debian 12/13) |
 | CPU | amd64 or arm64 | arm64 is supported by the pinned archive but not yet tested natively |
 | Network | public IPv4, TCP port open | default TCP 443; open it in the provider's firewall too |
 | Access | root | |
@@ -66,7 +66,7 @@ prints the first client's URI and QR code; to see them again later run `xray-cli
 For automation add `--non-interactive`.
 
 To install the code of a reviewed tag or commit instead of the newest `master`, set `XVK_REF`
-(for any of the one-line commands): `... | XVK_REF=v0.1.4 bash -s -- ...`. On other Debian/Ubuntu
+(for any of the one-line commands): `... | XVK_REF=v0.1.5 bash -s -- ...`. On other Debian/Ubuntu
 releases the OS check can be skipped with `XVK_ALLOW_UNSUPPORTED_OS=1`; nothing is tested there.
 See also [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md). A Russian summary is in
 [README.ru.md](README.ru.md).
@@ -231,6 +231,7 @@ xray-client remove <name>                # revoke a client
 xray-client doctor [--probe-target] [--probe-reality]  # health report (never prints keys, UUIDs or URIs)
 xray-client ipv6 on|off                  # listen on IPv6 too (dual stack) or IPv4 only; restarts the service
 xray-client endpoint ADDR                # change the address written into client profiles after a server IP change (IPv4, IPv6 or DNS name); restarts the service
+xray-client sni DNS [--target HOST:PORT] # change REALITY SNI and target (probes TLS 1.3 + h2, restarts the service; re-import client profiles if SNI changes)
 xray-client recover                      # undo a change cut short by a crash or power loss
 xray-client version                      # kit and Xray-core versions
 ```
@@ -323,8 +324,9 @@ block-ping status              # active or not, dropped packets
 block-ping off                 # remove it completely
 ```
 
-- `block-ping` is a standalone script, independent of the Xray service: it is not part of the
-  installed bundle and `uninstall.sh` does not remove it (run `block-ping off` first).
+- `block-ping` is bundled and linked at `/usr/local/bin/block-ping` on install/update (and removed on
+  `uninstall.sh`), while its firewall rules and unit remain independent of the Xray service:
+  `uninstall.sh` does not turn off an active ping block (run `block-ping off` first).
 - It works with or without ufw/firewalld: it uses its own nftables table (`inet block_ping`,
   input hook, priority -10) that runs before them and does not touch their rules. IPv4 and IPv6.
 - Only echo requests are dropped; other ICMP (errors, path MTU, neighbour discovery) stays.

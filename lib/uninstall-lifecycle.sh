@@ -128,7 +128,8 @@ xvk_uninstall_locked() (
     xvk_auto_verify "$root" || { xvk_error 'Automatic-update resources have drifted; refusing removal'; exit 1; }
     if [[ -f $cfg/state.json && ! -e $filesystem_root/opt/xray-vps-kit/current && ! -L $filesystem_root/opt/xray-vps-kit/current &&
         ! -e $filesystem_root/usr/local/bin/xray-client && ! -e $filesystem_root/etc/systemd/system/xray-vps-kit.service &&
-        ! -e $filesystem_root/usr/local/bin/xray && ! -L $filesystem_root/usr/local/bin/xray ]]; then
+        ! -e $filesystem_root/usr/local/bin/xray && ! -L $filesystem_root/usr/local/bin/xray &&
+        ! -e $filesystem_root/usr/local/bin/block-ping && ! -L $filesystem_root/usr/local/bin/block-ping ]]; then
         xvk_auto_remove "$root" || exit 1
         if [[ ${XVK_PURGE:-false} == true ]]; then
             xvk_uninstall_purge_preserved "$root" || exit 1

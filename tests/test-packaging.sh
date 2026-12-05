@@ -15,7 +15,7 @@ if [[ $selected == all || $selected == relocated-source ]]; then
     archive=$(bash "$TESTS_DIR/download-core.sh" --arch amd64)
     source_copy="$scratch/checkout"
     mkdir "$source_copy"
-    cp -a "$PROJECT_DIR/install.sh" "$PROJECT_DIR/auto-update.sh" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/VERSION" \
+    cp -a "$PROJECT_DIR/install.sh" "$PROJECT_DIR/auto-update.sh" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/block-ping" "$PROJECT_DIR/VERSION" \
         "$PROJECT_DIR/lib" "$PROJECT_DIR/releases" "$PROJECT_DIR/templates" "$source_copy/"
     root=$(mktemp -d "$scratch/root.XXXXXXXX")
     assert_success 'install from a copied checkout' \
@@ -40,6 +40,7 @@ if [[ $selected == all || $selected == relocated-source ]]; then
     run_clean() { env -i PATH="$PATH" ${LD_LIBRARY_PATH:+LD_LIBRARY_PATH="$LD_LIBRARY_PATH"} "$@"; }
     assert_success 'version works without the checkout' run_clean bash "$manager" version
     assert_success 'xray command works without the checkout' run_clean "$root/usr/local/bin/xray" version
+    assert_success 'block-ping command works without the checkout' run_clean "$root/usr/local/bin/block-ping" help
     assert_success 'optional worker status works without the checkout' run_clean bash "$root/opt/xray-vps-kit-auto-update/auto-update.sh" status --root "$root"
     assert_success 'optional worker disable works without the checkout' run_clean bash "$root/opt/xray-vps-kit-auto-update/auto-update.sh" disable --root "$root"
     assert_eq user_01 "$(run_clean bash "$manager" list)" 'list works without the checkout'
@@ -54,7 +55,7 @@ if [[ $selected == all || $selected == curl-pipe-bootstrap ]]; then
     # is a local one so the test needs no network; the code path is the real one.
     repo="$scratch/repo"
     mkdir "$repo"
-    cp -a "$PROJECT_DIR/install.sh" "$PROJECT_DIR/update.sh" "$PROJECT_DIR/uninstall.sh" "$PROJECT_DIR/auto-update.sh" "$PROJECT_DIR/xray-client"         "$PROJECT_DIR/VERSION" "$PROJECT_DIR/lib" "$PROJECT_DIR/releases" "$PROJECT_DIR/templates" "$repo/"
+    cp -a "$PROJECT_DIR/install.sh" "$PROJECT_DIR/update.sh" "$PROJECT_DIR/uninstall.sh" "$PROJECT_DIR/auto-update.sh" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/block-ping" "$PROJECT_DIR/VERSION" "$PROJECT_DIR/lib" "$PROJECT_DIR/releases" "$PROJECT_DIR/templates" "$repo/"
     git -C "$repo" init -q -b master
     git -C "$repo" add -A
     git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -q -m fixture

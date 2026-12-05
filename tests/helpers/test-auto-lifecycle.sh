@@ -17,7 +17,7 @@ xvk_test_install "$root" "$archive" > /dev/null
 bash "$PROJECT_DIR/auto-update.sh" enable --root "$root" > /dev/null
 fixture="$scratch/kit"
 mkdir "$fixture"
-cp "$PROJECT_DIR/VERSION" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/update.sh" "$fixture/"
+cp "$PROJECT_DIR/VERSION" "$PROJECT_DIR/xray-client" "$PROJECT_DIR/block-ping" "$PROJECT_DIR/update.sh" "$fixture/"
 cp -a "$PROJECT_DIR/lib" "$PROJECT_DIR/releases" "$PROJECT_DIR/templates" "$fixture/"
 printf '0.2.0\n' > "$fixture/VERSION"
 bash "$fixture/update.sh" --root "$root" --archive "$archive" > /dev/null
@@ -59,7 +59,7 @@ bash "$PROJECT_DIR/auto-update.sh" enable --root "$root" > /dev/null
 # separate scheduler. A repeated feature-aware keep-config removal must clean it.
 bundle=$(jq -r .installed.bundleId "$root/etc/xray-vps-kit/state.json")
 digest=$(jq -r .installed.contentSha256 "$root/etc/xray-vps-kit/state.json")
-rm "$root/usr/local/bin/xray" "$root/usr/local/bin/xray-client" "$root/etc/systemd/system/xray-vps-kit.service" "$root/opt/xray-vps-kit/current"
+rm "$root/usr/local/bin/xray" "$root/usr/local/bin/block-ping" "$root/usr/local/bin/xray-client" "$root/etc/systemd/system/xray-vps-kit.service" "$root/opt/xray-vps-kit/current"
 xvk_bundle_remove "$root/opt/xray-vps-kit/releases/$bundle" "$digest"
 rmdir "$root/opt/xray-vps-kit/releases" "$root/opt/xray-vps-kit"
 assert_success 'runtime-already-removed path still cleans an owned scheduler' bash "$PROJECT_DIR/uninstall.sh" --yes --keep-config --root "$root"

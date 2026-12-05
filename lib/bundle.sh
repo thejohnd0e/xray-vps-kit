@@ -14,11 +14,11 @@ xvk_bundle_build() (
     for file in "$source"/lib/*.sh "$source"/lib/*.jq; do
         cp -- "$file" "$destination/lib/" || exit 1
     done
-    cp "$source/VERSION" "$source/xray-client" "$destination/" || exit 1
+    cp "$source/VERSION" "$source/xray-client" "$source/block-ping" "$destination/" || exit 1
     cp "$source/releases/xray.lock.json" "$destination/releases/" || exit 1
     find "$destination" -type d -exec chmod 755 {} + || exit 1
     find "$destination" -type f -exec chmod 644 {} + || exit 1
-    chmod 755 "$destination/xray" "$destination/xray-client" || exit 1
+    chmod 755 "$destination/xray" "$destination/xray-client" "$destination/block-ping" || exit 1
     xvk_bundle_content_digest "$destination"
 )
 

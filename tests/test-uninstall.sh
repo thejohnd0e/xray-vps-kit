@@ -118,6 +118,7 @@ if [[ $selected == all || $selected == keep-restore-and-full-removal ]]; then
     assert_success '--keep-config removal succeeds' bash "$PROJECT_DIR/uninstall.sh" --root "$root" --yes --keep-config
     assert_failure 'launcher is removed' test -e "$root/usr/local/bin/xray-client"
     assert_failure 'xray command is removed even with --keep-config' test -L "$root/usr/local/bin/xray"
+    assert_failure 'block-ping command is removed even with --keep-config' test -L "$root/usr/local/bin/block-ping"
     assert_failure 'unit is removed' test -e "$root/etc/systemd/system/xray-vps-kit.service"
     assert_failure 'selected bundle link is removed' test -L "$root/opt/xray-vps-kit/current"
     assert_failure 'all bundles are removed' test -e "$root/opt/xray-vps-kit"
@@ -173,6 +174,14 @@ if [[ $selected == all || $selected == foreign-rule-and-replaced-file ]]; then
     assert_eq "$changed_link_tree" "$(tree_view "$root")" 'replaced xray command link and all files remain untouched'
     rm "$root/usr/local/bin/xray"
     ln -s '../../../opt/xray-vps-kit/current/xray' "$root/usr/local/bin/xray"
+
+    rm "$root/usr/local/bin/block-ping"
+    ln -s /missing/foreign-block-ping "$root/usr/local/bin/block-ping"
+    changed_bp_tree=$(tree_view "$root")
+    assert_failure 'replaced block-ping command link refuses uninstall before deletion' bash "$PROJECT_DIR/uninstall.sh" --root "$root" --yes
+    assert_eq "$changed_bp_tree" "$(tree_view "$root")" 'replaced block-ping command link and all files remain untouched'
+    rm "$root/usr/local/bin/block-ping"
+    ln -s '../../../opt/xray-vps-kit/current/block-ping' "$root/usr/local/bin/block-ping"
 
     cp -p "$unit" "$scratch/unit.orig"
     printf '# tampered\n' >> "$unit"
