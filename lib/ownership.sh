@@ -4,12 +4,32 @@
 xvk_core_link_target() { printf '%s\n' '../../../opt/xray-vps-kit/current/xray'; }
 xvk_block_ping_link_target() { printf '%s\n' '../../../opt/xray-vps-kit/current/block-ping'; }
 
+# Before 0.1.5 the README told operators to put block-ping into PATH by hand. Such a command is
+# recognized by a link into the kit clone or by the digest of a published version (add the new
+# digest whenever block-ping changes; the update suite checks the current one). It is not
+# owned: it counts as absent, and an update replaces it with the managed link.
+xvk_legacy_block_ping() {
+    local root=${1%/} link
+    link="$root/usr/local/bin/block-ping"
+    if [[ -L $link ]]; then
+        [[ $(readlink "$link") == "$root/opt/xray-vps-kit-src/block-ping" ]]
+        return
+    fi
+    [[ -f $link && $(stat -c %u "$link") == "$EUID" ]] || return 1
+    case $(sha256sum < "$link") in
+        090be45ea534ca8f2e64ad110492414c9c0219123b1bd2dd22e70a361112eb72\ *|\
+        5f1c00bd1c3c81e105c946177a8fa8de4dc421734da0eaefedb3d8c34be0720d\ *) return 0 ;;
+    esac
+    return 1
+}
+
 # Empty output means absent; any existing foreign file/link is an error. Never
 # dereference the leaf: stages and retained snapshots may have dangling links.
 xvk_owned_link_entry() {
     local root=${1%/} rel=$2 target=$3 label=$4 link
     link="$root/$rel"
     [[ -e $link || -L $link ]] || return 0
+    if [[ $rel == usr/local/bin/block-ping ]] && xvk_legacy_block_ping "$root"; then return 0; fi
     xvk_no_symlink_path "$root/usr/local/bin" || return 1
     [[ -L $link && $(readlink "$link") == "$target" && $(stat -c %u "$link") == "$EUID" ]] || {
         xvk_error "Foreign or changed $label command: $link"; return 1;
@@ -56,6 +76,7 @@ xvk_core_link_sync() {
         rm -- "$destination/usr/local/bin/xray" || return 1
     fi
     if [[ -n $wanted_bp && -z $current_bp ]]; then
+        if xvk_legacy_block_ping "$destination"; then rm -- "$destination/usr/local/bin/block-ping" || return 1; fi
         xvk_no_symlink_path "$destination/usr/local/bin" &&
             ln -sT -- "$(xvk_block_ping_link_target)" "$destination/usr/local/bin/block-ping" || return 1
     elif [[ -z $wanted_bp && -n $current_bp ]]; then
@@ -68,7 +89,7 @@ xvk_core_link_remove() {
     current_xray=$(xvk_owned_link_entry "$root" usr/local/bin/xray "$(xvk_core_link_target)" 'Xray') || return 1
     current_bp=$(xvk_owned_link_entry "$root" usr/local/bin/block-ping "$(xvk_block_ping_link_target)" 'block-ping') || return 1
     [[ -z $current_xray ]] || rm -- "$root/usr/local/bin/xray" || return 1
-    [[ -z $current_bp ]] || rm -- "$root/usr/local/bin/block-ping"
+    if [[ -n $current_bp ]] || xvk_legacy_block_ping "$root"; then rm -- "$root/usr/local/bin/block-ping"; fi
 }
 
 xvk_owned_file_paths() {

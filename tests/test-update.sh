@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case "${1:-all}" in
-    all|legacy-core-command|coherent-upgrade-and-rollback|bad-bundle-and-stale-rollback|candidate-cleanup-guards) selected=${1:-all} ;;
+    all|legacy-core-command|manual-block-ping|coherent-upgrade-and-rollback|bad-bundle-and-stale-rollback|candidate-cleanup-guards) selected=${1:-all} ;;
     *) printf 'Unknown update case\n' >&2; exit 1 ;;
 esac
 # shellcheck source=tests/helpers/sandbox.sh
@@ -61,6 +61,41 @@ if [[ $selected == all || $selected == legacy-core-command ]]; then
     assert_success 'genuine legacy manager adds clients after migration and rollback' bash "$root/usr/local/bin/xray-client" add after-rollback
     assert_success 'genuine legacy manager removes clients after rollback' bash "$root/usr/local/bin/xray-client" remove after-rollback
     assert_success 'uninstall cleans legacy runtime and compatible reverse snapshots' bash "$PROJECT_DIR/uninstall.sh" --root "$root" --yes
+fi
+
+if [[ $selected == all || $selected == manual-block-ping ]]; then
+    # README before 0.1.5 had operators copy or link block-ping by hand; that must not stop updates.
+    fixture="$scratch/manual-block-ping-kit"
+    make_fixture_kit "$fixture"
+    for kind in copy link foreign; do
+        root=$(mktemp -d "$scratch/manual-$kind.XXXXXXXX")
+        install_test_root "$root"
+        make_legacy_core_runtime "$root"
+        command="$root/usr/local/bin/block-ping"
+        case $kind in
+            copy) install -m 755 "$PROJECT_DIR/block-ping" "$command" ;;
+            link) ln -s "$root/opt/xray-vps-kit-src/block-ping" "$command" ;;
+            foreign) printf '#!/bin/sh\n' > "$command"; chmod 755 "$command" ;;
+        esac
+        if [[ $kind == foreign ]]; then
+            assert_failure 'an unknown block-ping command still refuses the update' \
+                bash "$fixture/update.sh" --root "$root" --archive "$archive"
+            assert_eq '#!/bin/sh' "$(cat "$command")" 'the unknown command is left alone'
+            continue
+        fi
+        assert_eq 10 "$(capture_status "$scratch/manual-check" bash "$fixture/update.sh" --check --root "$root" --archive "$archive")" \
+            "update --check accepts a manual block-ping $kind"
+        assert_success "update replaces a manual block-ping $kind" bash "$fixture/update.sh" --root "$root" --archive "$archive"
+        assert_eq '../../../opt/xray-vps-kit/current/block-ping' "$(readlink "$command")" "the $kind became the managed link"
+        assert_success "the manager works after replacing the $kind" bash "$root/usr/local/bin/xray-client" add after-update
+        assert_success "uninstall works after replacing the $kind" bash "$PROJECT_DIR/uninstall.sh" --root "$root" --yes
+    done
+    root=$(mktemp -d "$scratch/manual-uninstall.XXXXXXXX")
+    install_test_root "$root"
+    make_legacy_core_runtime "$root"
+    install -m 755 "$PROJECT_DIR/block-ping" "$root/usr/local/bin/block-ping"
+    assert_success 'uninstall accepts a manual block-ping copy' bash "$PROJECT_DIR/uninstall.sh" --root "$root" --yes
+    assert_failure 'uninstall removes the manual copy, so a reinstall is not refused' test -e "$root/usr/local/bin/block-ping"
 fi
 
 if [[ $selected == all || $selected == coherent-upgrade-and-rollback ]]; then
