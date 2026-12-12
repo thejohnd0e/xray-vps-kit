@@ -206,7 +206,9 @@ SNI belongs to a domain that really points at this address. The kit does not set
 the certificate or DNS; you provide them:
 
 1. Point an A record (and AAAA if you use IPv6) of your domain straight at the server. If the DNS is at
-   Cloudflare, the record must be "DNS only": with the proxy on, clients would not reach REALITY.
+   Cloudflare, use "DNS only". If client profiles contain the domain as the address, the proxy would
+   break them; with an IP address in the profiles they do not depend on the record, but a proxied
+   record hides that the domain belongs to this server, which is the point of this setup.
 2. Get a publicly trusted certificate, for example from Let's Encrypt. The DNS-01 challenge needs no open
    port. A Cloudflare Origin CA certificate is not publicly trusted, and the kit refuses it.
 3. Run a web server with TLS 1.3 and HTTP/2 on loopback, on a port other than the Xray one. For nginx:
@@ -231,7 +233,9 @@ the certificate or DNS; you provide them:
 On a new server pass `--server-name` and `--target` to `install.sh` instead. Keep `--target` explicit:
 the default would be `vpn.example.com:443`, which is Xray itself, and the kit refuses such a loop.
 Keep Xray on port 443, where a visitor expects the site, and put real content there. Make sure the web
-server reloads after each certificate renewal; `xray-client doctor --probe-target` shows the expiry date.
+server reloads after each certificate renewal. A reload takes a moment: if `xray-client sni` reports a
+failed TLS probe right after one, wait a few seconds and repeat.
+`xray-client doctor --probe-target` shows the expiry date.
 Your own domain does not help if the server's IP address itself is blocked.
 
 ### Restore and `--no-first-client`
@@ -324,9 +328,10 @@ the server.
 (built from the first stored client, kept in a private temporary directory and removed
 afterwards), connects to this server over REALITY and fetches `https://<server name>/` through
 the tunnel; any HTTP answer counts. A failure is reported as `[FAIL]`. It needs `curl`, at least
-one client and outbound access from the server; set `XVK_PROBE_URL` to fetch another URL. It
-proves the listener, keys, `shortId`, flow and the server's outbound path, not the route from
-a client's network. Nothing secret is printed.
+one client and outbound access from the server; set `XVK_PROBE_URL` to fetch another URL.
+Do that when the server name is your own domain and the server is behind NAT or the domain resolves to
+a private address: the default URL can then fail although the tunnel works. The check proves the
+listener, keys, `shortId`, flow and the server's outbound path, not the route from a client's network. Nothing secret is printed.
 
 ## IPv6
 
