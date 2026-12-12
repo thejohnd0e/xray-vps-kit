@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `xray-client sni` refuses a target that leads back to the kit's own listener (for example your own domain without `--target`), which would make REALITY connect to itself.
+- `xray-client doctor --probe-target` also reports the target certificate's validity and expiry, and fails on such a loop.
+- README: using your own domain and a local web server as the REALITY target.
+
 ## 0.1.5
 
 - `xray-client endpoint ADDR` changes the address written into client profiles after the server IP changes, through the normal transaction (state, ownership manifest and `doctor` stay consistent; no hand-editing of `state.json`). The server config is unchanged; the service restarts.

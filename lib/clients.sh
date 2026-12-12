@@ -71,6 +71,9 @@ xvk_client_mutate_locked() (
             if [[ $(jq -r .serverName "$cfg/state.json") == "$name" && $(jq -r .target "$cfg/state.json") == "$extra" ]]; then
                 xvk_error 'SNI and target are already set to these values'; exit 1
             fi
+            if xvk_target_is_self "$extra" "$(jq -r .port "$cfg/state.json")" "$(jq -r .endpoint "$cfg/state.json")"; then
+                xvk_error "Target $extra is this server's own Xray listener (a loop); for your own site pass --target with the local web server, for example 127.0.0.1:8443"; exit 1
+            fi
             xvk_probe_target "$extra" "$name" || exit 1 ;;
         add)
             if jq -e --arg name "$name" 'any(.clients[]; .name==$name)' "$cfg/state.json" > /dev/null; then

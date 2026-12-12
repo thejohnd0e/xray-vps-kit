@@ -145,6 +145,25 @@ xvk_private_temp() {
     (umask 077; mktemp -- "$parent/.xvk.XXXXXXXXXX")
 }
 
+xvk_host_addresses() {
+    { timeout 5 getent ahosts "$1" 2> /dev/null || true; } | awk '{print $1}' | sort -u
+}
+
+# True when HOST:PORT leads back to the kit's own wildcard listener. REALITY would then dial
+# itself for every unauthenticated handshake. The TLS probe cannot notice that: while the old
+# target still works, the listener relays the probe to it. ENDPOINT covers a public address
+# that is not on an interface (NAT). An unresolvable host is left to the probe.
+xvk_target_is_self() {
+    local target=$1 port=$2 endpoint=$3 address own
+    (( 10#${target##*:} == 10#$port )) || return 1
+    own=$({ ip -o addr show 2> /dev/null || true; } | awk '{sub(/\/.*/, "", $4); print $4}'; xvk_host_addresses "$endpoint")
+    while IFS= read -r address; do
+        case $address in 127.*|0.0.0.0|::|::1) return 0 ;; esac
+        if grep -q -x -F -e "$address" <<< "$own"; then return 0; fi
+    done < <(xvk_host_addresses "${target%:*}")
+    return 1
+}
+
 xvk_probe_target() (
     local target=$1 sni=$2 output
     output=$(mktemp) || exit 1

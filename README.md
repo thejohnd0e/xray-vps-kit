@@ -199,6 +199,41 @@ opens nothing and only checks that no other local rule would block the port.
   contacts it during the handshake. It is unrelated to your own port 443 and is checked
   (TLS 1.3, h2) before anything is installed. `--server-name` is the SNI clients present.
 
+### Using your own domain as the SNI
+
+Instead of a third-party site, REALITY can imitate your own site running on the same server, so the
+SNI belongs to a domain that really points at this address. The kit does not set up the web server,
+the certificate or DNS; you provide them:
+
+1. Point an A record (and AAAA if you use IPv6) of your domain straight at the server. If the DNS is at
+   Cloudflare, the record must be "DNS only": with the proxy on, clients would not reach REALITY.
+2. Get a publicly trusted certificate, for example from Let's Encrypt. The DNS-01 challenge needs no open
+   port. A Cloudflare Origin CA certificate is not publicly trusted, and the kit refuses it.
+3. Run a web server with TLS 1.3 and HTTP/2 on loopback, on a port other than the Xray one. For nginx:
+
+   ```nginx
+   server {
+       listen 127.0.0.1:8443 ssl http2;
+       server_name vpn.example.com;
+       ssl_certificate     /etc/letsencrypt/live/vpn.example.com/fullchain.pem;
+       ssl_certificate_key /etc/letsencrypt/live/vpn.example.com/privkey.pem;
+       ssl_protocols TLSv1.3;
+       root /var/www/html;
+   }
+   ```
+
+4. Switch the kit to it, then re-import the client profiles:
+
+   ```bash
+   xray-client sni vpn.example.com --target 127.0.0.1:8443
+   ```
+
+On a new server pass `--server-name` and `--target` to `install.sh` instead. Keep `--target` explicit:
+the default would be `vpn.example.com:443`, which is Xray itself, and the kit refuses such a loop.
+Keep Xray on port 443, where a visitor expects the site, and put real content there. Make sure the web
+server reloads after each certificate renewal; `xray-client doctor --probe-target` shows the expiry date.
+Your own domain does not help if the server's IP address itself is blocked.
+
 ### Restore and `--no-first-client`
 
 `--no-first-client` installs with no identities; add them later with `xray-client add`.
@@ -273,7 +308,9 @@ continue before it has put that snapshot back; `xray-client recover` does the sa
 
 `doctor` also prints `[note]` advisories that never count as failures: an unsynchronized clock, a
 TCP congestion control other than bbr, the result of the last automatic update check, and, with
-`--probe-target`, whether the REALITY target answers with TLS 1.3 from the server.
+`--probe-target`, whether the REALITY target answers with TLS 1.3 from the server, whether its certificate
+is valid for the SNI and when it expires (a warning under 10 days). With that option, a target that
+leads back to this server's own listener is a `[FAIL]`.
 
 `doctor` checks the server side only. It verifies the installed state, the ownership
 manifest against the installed files, that the rendered config matches the installed state,

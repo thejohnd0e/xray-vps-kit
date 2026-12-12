@@ -104,7 +104,20 @@ if [[ $selected != failed-add-and-remove && $selected != concurrent-mutations ]]
     export XVK_TEST_TARGET_OK=false
     assert_failure 'sni with failing TLS target probe is refused' bash "$manager" sni unreachable.example
     export XVK_TEST_TARGET_OK=true
+    for loop in 127.0.0.1:443 localhost:443 0.0.0.0:443; do
+        assert_failure "target $loop on the listen port is refused" bash "$manager" sni own.example --target "$loop"
+    done
+    bash "$manager" sni own.example --target 127.0.0.1:443 2> "$scratch/loop-error" || true
+    assert_success 'the loop refusal names its reason' grep -q -F 'own Xray listener' "$scratch/loop-error"
     assert_eq cdn.example.org:8443 "$(jq -r .target "$state")" 'refused sni changes leave target alone'
+    # shellcheck disable=SC2016
+    is_self() { bash -c 'set -euo pipefail; source "$1/lib/common.sh"; xvk_target_is_self "$2" "$3" "$4"' _ "$PROJECT_DIR" "$@"; }
+    assert_success 'the public endpoint counts as this server even behind NAT' is_self 198.51.100.7:443 443 198.51.100.7
+    assert_failure 'another port on this server is not a loop' is_self 198.51.100.7:8443 443 198.51.100.7
+    assert_failure 'another host on the same port is not a loop' is_self 198.51.100.8:443 443 198.51.100.7
+    assert_failure 'an unresolvable host is left to the TLS probe' is_self missing.invalid:443 443 198.51.100.7
+    assert_success 'a local web server on another port is accepted' bash "$manager" sni own.example --target 127.0.0.1:8443
+    assert_eq 127.0.0.1:8443 "$(jq -r '.inbounds[0].streamSettings.realitySettings.target' "$config")" 'the local target reaches the config'
     bash "$manager" doctor > "$scratch/doctor-sni" 2>&1 || true
     assert_success 'doctor verifies state and manifest after sni change' grep -q -F '[ok]   installed state and manifest' "$scratch/doctor-sni"
     assert_success 'doctor matches config to state after sni change' grep -q -F '[ok]   configuration matches installed state' "$scratch/doctor-sni"

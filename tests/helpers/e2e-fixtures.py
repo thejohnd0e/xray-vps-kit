@@ -13,7 +13,8 @@ import ssl
 import sys
 import threading
 
-TARGET = ("198.18.0.2", 8444)
+# The loopback one stands for a web server on the VPN host itself (selfsteal).
+TARGETS = [("198.18.0.2", 8444), ("127.0.0.1", 8444)]
 ORIGINS = {
     ("93.184.216.34", 8080): "origin",
     ("10.77.0.1", 8080): "private",
@@ -22,12 +23,12 @@ ORIGINS = {
 }
 
 
-def serve_target(cert: str, key: str, ready: threading.Barrier) -> None:
+def serve_target(address: tuple[str, int], cert: str, key: str, ready: threading.Barrier) -> None:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.set_alpn_protocols(["h2"])
     context.load_cert_chain(cert, key)
-    listener = socket.create_server(TARGET)
+    listener = socket.create_server(address)
     ready.wait()
     while True:
         connection, _ = listener.accept()
@@ -62,8 +63,9 @@ def serve_origin(address: tuple[str, int], label: str, token: str, ready: thread
 
 
 def main(cert: str, key: str, token: str, ready_file: str) -> int:
-    ready = threading.Barrier(len(ORIGINS) + 2)
-    threading.Thread(target=serve_target, args=(cert, key, ready), daemon=True).start()
+    ready = threading.Barrier(len(ORIGINS) + len(TARGETS) + 1)
+    for address in TARGETS:
+        threading.Thread(target=serve_target, args=(address, cert, key, ready), daemon=True).start()
     for address, label in ORIGINS.items():
         threading.Thread(target=serve_origin, args=(address, label, token, ready), daemon=True).start()
     ready.wait(timeout=10)

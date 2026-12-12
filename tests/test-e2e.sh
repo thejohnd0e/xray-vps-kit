@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case "${1:-all}" in
-    all|connect-and-survive-update|invalid-revoked-and-private|ipv6-dual-stack) selected=${1:-all} ;;
+    all|connect-and-survive-update|invalid-revoked-and-private|ipv6-dual-stack|selfsteal-local-target) selected=${1:-all} ;;
     *) printf 'Unknown e2e case\n' >&2; exit 1 ;;
 esac
 # Real transport proof: privileged because it needs a network namespace, so it
@@ -21,6 +21,7 @@ cleanup() {
     # Clients started inside command substitutions are not tracked in pids.
     ip netns pids "$namespace" 2> /dev/null | xargs -r kill 2> /dev/null || true
     ip netns delete "$namespace" 2> /dev/null || true
+    rm -rf -- "/etc/netns/$namespace"
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT
@@ -65,6 +66,9 @@ stop_background() {
 }
 
 setup_namespace() {
+    # ip netns exec mounts this over /etc/hosts: the own domain points at the kit itself.
+    mkdir -p "/etc/netns/$namespace"
+    printf '127.0.0.1 localhost\n%s selfsteal.test\n' "$endpoint" > "/etc/netns/$namespace/hosts"
     ip netns add "$namespace"
     in_ns ip link set lo up
     for address in "$endpoint" "$target" "$origin" 10.77.0.1 169.254.169.254; do
@@ -72,7 +76,7 @@ setup_namespace() {
     done
     in_ns ip -6 addr add fd00:e2e::1/128 dev lo
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
-        -subj /CN=e2e-target.test -keyout "$scratch/target.key" -out "$scratch/target.crt" 2> /dev/null
+        -subj /CN=e2e-target.test -addext subjectAltName=DNS:e2e-target.test,DNS:selfsteal.test -keyout "$scratch/target.key" -out "$scratch/target.crt" 2> /dev/null
     start_background "$scratch/fixtures.log" python3 "$TESTS_DIR/helpers/e2e-fixtures.py" \
         "$scratch/target.crt" "$scratch/target.key" "$token" "$scratch/ready"
     for _ in $(seq 1 50); do [[ -s $scratch/ready ]] && break; sleep 0.2; done
@@ -232,4 +236,25 @@ if [[ $selected == all || $selected == ipv6-dual-stack ]]; then
     report=$(in_ns env PATH="/usr/sbin:/usr/bin:/sbin:/bin" bash "$manager" doctor 2>&1 || true)
     assert_success 'doctor sees the IPv6 listener' grep -q -F '[ok]   IPv6 listener present' <<< "$report"
     assert_success 'ipv6 off commits' bash "$manager" ipv6 off
+fi
+
+if [[ $selected == all || $selected == selfsteal-local-target ]]; then
+    own_client=$(bash "$manager" list | head -n 1)
+    # Real openssl instead of the suite's stub: target probes here must be genuine.
+    in_ns_real() { in_ns env PATH="/usr/sbin:/usr/bin:/sbin:/bin" SSL_CERT_FILE="$scratch/target.crt" "$@"; }
+    assert_success 'a local web server becomes the target' in_ns_real bash "$manager" sni selfsteal.test --target 127.0.0.1:8444
+    restart_server
+    body=$(fetch_via "$(uri_of "$own_client")" selfsteal "http://$origin:8080/" || true)
+    assert_eq "$(expect_body origin)" "$body" 'a client reaches the origin with the own domain as SNI'
+    # shellcheck disable=SC2016
+    assert_success 'a visitor of the own domain gets the local site with a valid certificate' in_ns_real \
+        bash -c 'source "$1/lib/common.sh"; xvk_probe_target selfsteal.test:443 selfsteal.test' _ "$PROJECT_DIR"
+    # That probe passes through the listener, so only the explicit guard can stop the loop.
+    status=0; in_ns_real bash "$manager" sni selfsteal.test 2> "$scratch/loop-error" || status=$?
+    assert_failure 'the default DOMAIN:443 target is refused as a loop' test "$status" -eq 0
+    assert_success 'the refusal names the loop' grep -q -F 'own Xray listener' "$scratch/loop-error"
+    assert_eq 127.0.0.1:8444 "$(jq -r .target "$cfg/state.json")" 'the refused change keeps the local target'
+    report=$(in_ns_real bash "$manager" doctor --probe-target 2>&1 || true)
+    assert_success 'doctor warns about a certificate close to expiry' grep -q -F 'expires in less than 10 days' <<< "$report"
+    assert_failure 'doctor sees no loop with the local target' grep -q -F 'own listener' <<< "$report"
 fi

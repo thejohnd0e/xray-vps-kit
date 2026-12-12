@@ -93,6 +93,29 @@ xvk_client_probe_reality() (
     exit "$status"
 )
 
+# Advisory lines about the REALITY target: TLS 1.3, certificate validity and expiry.
+xvk_target_report() {
+    local target=$1 sni=$2 output expires
+    output=$(timeout 10 openssl s_client -connect "$target" -servername "$sni" -verify_hostname "$sni" -tls1_3 \
+        < /dev/null 2> /dev/null) || true
+    if [[ $output != *TLSv1.3* ]]; then
+        printf 'REALITY target %s did not answer with TLS 1.3 from this server; check target and SNI\n' "$target"
+        return 0
+    fi
+    printf 'REALITY target %s answers with TLS 1.3\n' "$target"
+    [[ $output == *'Verify return code: 0 (ok)'* ]] ||
+        printf 'the target certificate is not trusted or not valid for %s\n' "$sni"
+    expires=$(openssl x509 -noout -enddate <<< "$output" 2> /dev/null) || return 0
+    expires=${expires#notAfter=}
+    if ! openssl x509 -noout -checkend 0 <<< "$output" > /dev/null 2>&1; then
+        printf 'the target certificate EXPIRED on %s\n' "$expires"
+    elif ! openssl x509 -noout -checkend $((10 * 86400)) <<< "$output" > /dev/null 2>&1; then
+        printf 'the target certificate expires in less than 10 days (%s); check its renewal\n' "$expires"
+    else
+        printf 'the target certificate is valid until %s\n' "$expires"
+    fi
+}
+
 xvk_client_doctor() {
     local root=${1%/} probe_target=false probe_reality=false cfg bundle core port report issues=0 option
     shift
@@ -169,10 +192,10 @@ xvk_client_doctor() {
         target=$(jq -r .target "$cfg/state.json" 2> /dev/null) || target=''
         sni=$(jq -r .serverName "$cfg/state.json" 2> /dev/null) || sni=''
         if [[ -n $target ]] && command -v openssl > /dev/null 2>&1 && command -v timeout > /dev/null 2>&1; then
-            if timeout 10 openssl s_client -connect "$target" -servername "$sni" -tls1_3 < /dev/null 2> /dev/null | grep -q 'TLSv1.3'; then
-                note "REALITY target $target answers with TLS 1.3"
+            if xvk_target_is_self "$target" "$port" "$(jq -r .endpoint "$cfg/state.json" 2> /dev/null)"; then
+                check "REALITY target $target is not this server's own listener (fix: xray-client sni DNS --target HOST:PORT)" 1
             else
-                note "REALITY target $target did not answer with TLS 1.3 from this server; check target and SNI"
+                while IFS= read -r value; do note "$value"; done < <(xvk_target_report "$target" "$sni")
             fi
         fi
     fi

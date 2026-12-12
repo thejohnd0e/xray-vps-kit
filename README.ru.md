@@ -48,6 +48,8 @@ xray-client sni DNS [--target HOST:PORT]  # сменить REALITY SNI и target
 xray-client recover                   # откатить изменение, прерванное сбоем или отключением питания
 ```
 
+Вместо чужого сайта можно использовать свой домен и веб-сервер на этом же сервере (TLS 1.3 и h2, публично доверенный сертификат, порт на loopback): `xray-client sni vpn.example.com --target 127.0.0.1:8443`. Без `--target` команда взяла бы `vpn.example.com:443`, то есть сам Xray; такую петлю кит отклоняет. Подробности и пример nginx — в [README.md](README.md#using-your-own-domain-as-the-sni).
+
 Одно устройство — один клиент. Если клиент подключается лишь иногда, попробуйте `--fp firefox`.
 `add` и `remove` перезапускают Xray, подключённые клиенты на секунды теряют связь.
 
