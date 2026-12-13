@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7
 
 - `xray-client block-ru on|off|status` and `install.sh --block-ru`: optionally refuse Russian sites and addresses, so that clients without split routing do not show the server's address to them. Exceptions per domain and per client. While it is on, `add` and `show` also print a short explanation to forward to the user. Off by default; without it the server config does not change.
 - The geodata files of Xray-core are now installed next to the core (about 10 MB per installed version), so the first update to this version downloads the core archive again.
