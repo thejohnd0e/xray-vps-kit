@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case "${1:-all}" in
-    all|connect-and-survive-update|invalid-revoked-and-private|ipv6-dual-stack|selfsteal-local-target) selected=${1:-all} ;;
+    all|connect-and-survive-update|invalid-revoked-and-private|ipv6-dual-stack|block-ru|selfsteal-local-target) selected=${1:-all} ;;
     *) printf 'Unknown e2e case\n' >&2; exit 1 ;;
 esac
 # Real transport proof: privileged because it needs a network namespace, so it
@@ -31,6 +31,7 @@ token=$(openssl rand -hex 8)
 endpoint=198.18.0.1
 target=198.18.0.2
 origin=93.184.216.34
+russian=77.88.55.242
 
 in_ns() { ip netns exec "$namespace" "$@"; }
 
@@ -68,10 +69,14 @@ stop_background() {
 setup_namespace() {
     # ip netns exec mounts this over /etc/hosts: the own domain points at the kit itself.
     mkdir -p "/etc/netns/$namespace"
-    printf '127.0.0.1 localhost\n%s selfsteal.test\n' "$endpoint" > "/etc/netns/$namespace/hosts"
+    {
+        printf '127.0.0.1 localhost\n%s selfsteal.test\n' "$endpoint"
+        # block-ru: a .ru name hosted abroad, a neutral name on a Russian address, an ordinary site.
+        printf '%s site.ru www.site.ru foreign.test\n%s hidden.test\n' "$origin" "$russian"
+    } > "/etc/netns/$namespace/hosts"
     ip netns add "$namespace"
     in_ns ip link set lo up
-    for address in "$endpoint" "$target" "$origin" 10.77.0.1 169.254.169.254; do
+    for address in "$endpoint" "$target" "$origin" "$russian" 10.77.0.1 169.254.169.254; do
         in_ns ip addr add "$address/32" dev lo
     done
     in_ns ip -6 addr add fd00:e2e::1/128 dev lo
@@ -104,6 +109,8 @@ restart_server() {
 }
 
 # fetch_via URI LABEL URL [uri-client overrides...]: prints the body, returns curl's status.
+# A non-empty fetch_host is sent as the HTTP Host, the name Xray can sniff.
+fetch_host=''
 fetch_via() {
     local uri=$1 label=$2 url=$3 port=$((20000 + RANDOM % 20000)) status=0 client_pid
     shift 3
@@ -111,7 +118,7 @@ fetch_via() {
     start_background "$scratch/client-$label.log" "$root/opt/xray-vps-kit/current/xray" run -config "$scratch/client-$label.json"
     client_pid=$started_pid
     if wait_for_port 127.0.0.1 "$port"; then
-        in_ns curl --silent --show-error --max-time 6 --socks5-hostname "127.0.0.1:$port" "$url" 2> /dev/null || status=$?
+        in_ns curl --silent --show-error --max-time 6 ${fetch_host:+--header "Host: $fetch_host"} --socks5-hostname "127.0.0.1:$port" "$url" 2> /dev/null || status=$?
     else
         status=98
     fi
@@ -236,6 +243,54 @@ if [[ $selected == all || $selected == ipv6-dual-stack ]]; then
     report=$(in_ns env PATH="/usr/sbin:/usr/bin:/sbin:/bin" bash "$manager" doctor 2>&1 || true)
     assert_success 'doctor sees the IPv6 listener' grep -q -F '[ok]   IPv6 listener present' <<< "$report"
     assert_success 'ipv6 off commits' bash "$manager" ipv6 off
+fi
+
+if [[ $selected == all || $selected == block-ru ]]; then
+    ru_client=$(bash "$manager" list | head -n 1)
+    ru_uri=$(uri_of "$ru_client")
+    bash "$manager" add ru-guest > /dev/null
+    guest_uri=$(uri_of ru-guest)
+    # expect_fetch URI LABEL URL HOST ORIGIN DESCRIPTION; ORIGIN "refused" means no answer at all.
+    expect_fetch() {
+        local uri=$1 label=$2 url=$3 origin_label=$5 status=0
+        fetch_host=$4
+        body=$(fetch_via "$uri" "$label" "$url") || status=$?
+        fetch_host=''
+        if [[ $origin_label == refused ]]; then
+            assert_failure "$6" test "$status" -eq 0
+            assert_eq '' "$body" "$6: no body"
+            # A timeout would mean the client hangs; a refusal must close the connection.
+            assert_failure "$6: closed at once" test "$status" -eq 28
+        else
+            assert_eq "$(expect_body "$origin_label")" "$body" "$6"
+        fi
+    }
+    restart_server
+    expect_fetch "$ru_uri" ru-off "http://$russian:8080/" '' russian 'off: a Russian address is reachable'
+    expect_fetch "$ru_uri" ru-off-name http://site.ru:8080/ '' origin 'off: a .ru name is reachable'
+    assert_success 'block-ru on commits' bash "$manager" block-ru on
+    restart_server
+    expect_fetch "$ru_uri" ru-foreign http://foreign.test:8080/ '' origin 'on: a foreign site works by name'
+    expect_fetch "$ru_uri" ru-foreign-ip "http://$origin:8080/" '' origin 'on: a foreign site works by address'
+    expect_fetch "$ru_uri" ru-name http://site.ru:8080/ '' refused 'on: a .ru name hosted abroad is refused'
+    expect_fetch "$ru_uri" ru-ip "http://$russian:8080/" '' refused 'on: a Russian address is refused'
+    expect_fetch "$ru_uri" ru-hidden http://hidden.test:8080/ '' refused 'on: a neutral name on a Russian address is refused'
+    expect_fetch "$ru_uri" ru-sniff "http://$origin:8080/" site.ru refused 'on: a sniffed .ru name is refused'
+    expect_fetch "$ru_uri" ru-spoof "http://$russian:8080/" foreign.test refused 'on: a foreign Host does not hide a Russian address'
+    expect_fetch "$ru_uri" ru-private http://10.77.0.1:8080/ foreign.test refused 'on: a foreign Host does not hide a private address'
+    expect_fetch "$ru_uri" ru-metadata http://169.254.169.254:8080/ foreign.test refused 'on: a foreign Host does not hide the metadata address'
+    bash "$manager" block-ru allow-domain site.ru > /dev/null
+    bash "$manager" block-ru allow-client ru-guest > /dev/null
+    restart_server
+    expect_fetch "$ru_uri" ru-allowed http://www.site.ru:8080/ '' origin 'an allowed domain works with its subdomains'
+    expect_fetch "$ru_uri" ru-allowed-private http://10.77.0.1:8080/ site.ru refused 'an allowed domain does not open private addresses'
+    expect_fetch "$ru_uri" ru-still "http://$russian:8080/" '' refused 'other Russian addresses stay refused'
+    expect_fetch "$guest_uri" ru-guest "http://$russian:8080/" '' russian 'an allowed client reaches Russian addresses'
+    expect_fetch "$guest_uri" ru-guest-private http://10.77.0.1:8080/ '' refused 'an allowed client does not reach private addresses'
+    bash "$manager" block-ru off > /dev/null
+    bash "$manager" remove ru-guest > /dev/null
+    restart_server
+    expect_fetch "$ru_uri" ru-off-again "http://$russian:8080/" '' russian 'off again: Russian addresses are reachable'
 fi
 
 if [[ $selected == all || $selected == selfsteal-local-target ]]; then

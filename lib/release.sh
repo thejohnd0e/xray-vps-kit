@@ -64,8 +64,14 @@ xvk_archive_extract() (
         xvk_error 'Archive contains a non-regular entry'; exit 1
     fi
     # Never unzip into the filesystem using archive paths. Copy only these
-    # two exact members; upstream geodata is deliberately not installed.
+    # exact members. Geodata serves "xray-client block-ru"; the core finds it
+    # next to its own binary. An archive without it is still a usable core.
     umask 077
+    for entry in geoip.dat geosite.dat; do
+        [[ ${seen[$entry]+present} ]] || continue
+        unzip -p "$archive" "$entry" > "$destination/$entry" && [[ -s $destination/$entry ]] || exit 1
+        chmod 644 "$destination/$entry" || exit 1
+    done
     unzip -p "$archive" xray > "$destination/xray" || exit 1
     unzip -p "$archive" LICENSE > "$destination/LICENSE" || exit 1
     [[ -s $destination/xray && -s $destination/LICENSE ]] || exit 1

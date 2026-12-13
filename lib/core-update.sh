@@ -27,7 +27,7 @@ xvk_core_service_hook() {
 }
 
 # Build from an installed immutable bundle, not a source checkout. Only the
-# executable, its license and resolved release lock differ in the output.
+# executable, its license, geodata and resolved release lock differ in the output.
 xvk_core_candidate() (
     set -euo pipefail
     local root=${1%/} lock=$2 archive=$3 output=$4 base source extract
@@ -42,6 +42,11 @@ xvk_core_candidate() (
     cp -a "$source/." "$output/" || exit 1
     install -m 755 "$extract/xray" "$output/xray" || exit 1
     install -m 644 "$extract/LICENSE" "$output/LICENSE-Xray-core" || exit 1
+    local geodata
+    for geodata in geoip.dat geosite.dat; do
+        # Absent upstream: the copy from the installed bundle stays usable.
+        [[ ! -f $extract/$geodata ]] || install -m 644 "$extract/$geodata" "$output/$geodata" || exit 1
+    done
     install -m 644 "$lock" "$output/releases/xray.lock.json" || exit 1
     printf '%s\n' "$base"
 )

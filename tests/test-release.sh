@@ -28,7 +28,7 @@ if [[ $selected != corrupt-and-traversal ]]; then
             version=$("$scratch/core/xray" version)
             assert_success 'real binary identifies pinned version' grep -q '^Xray 26.11.9 ' <<< "$version"
             assert_success 'upstream license retained' test -s "$scratch/core/LICENSE"
-            assert_failure 'geodata not installed' test -e "$scratch/core/geoip.dat"
+            assert_success 'geodata for block-ru is extracted' test -s "$scratch/core/geoip.dat" -a -s "$scratch/core/geosite.dat"
             digest=$(xvk_bundle_content_digest "$scratch/core")
             cp -a "$scratch/core" "$scratch/core-copy"
             assert_eq "$digest" "$(xvk_bundle_content_digest "$scratch/core-copy")" 'bundle digest is independent of parent directory'

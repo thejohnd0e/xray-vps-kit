@@ -68,6 +68,10 @@ if [[ $selected == all || $selected == sandbox-and-restore ]]; then
     assert_success 'the first client URI brackets the IPv6 endpoint' grep -q -F '@[2001:db8::7]:443?' <<< "$uri_v6"
     assert_failure 'a bracketed endpoint is refused'         bash "$PROJECT_DIR/install.sh" --non-interactive --no-service --root "$(mktemp -d "$scratch/root.XXXXXXXX")" --endpoint '[2001:db8::7]' --archive "$archive"
     assert_eq null "$(jq '.ipv6' "$root/etc/xray-vps-kit/state.json")" 'a default install has no ipv6 flag'
+    assert_eq false "$(jq 'has("blockRu")' "$root/etc/xray-vps-kit/state.json")" 'a default install does not block Russian destinations'
+    root_ru=$(mktemp -d "$scratch/root.XXXXXXXX")
+    assert_success 'installer accepts --block-ru' bash "$PROJECT_DIR/install.sh" --non-interactive --no-service --root "$root_ru" --endpoint 203.0.113.7 --block-ru --archive "$archive"
+    assert_success 'the installed kit reports the block' bash -c "bash '$root_ru/usr/local/bin/xray-client' block-ru status | grep -q 'destinations: blocked'"
     root_empty=$(mktemp -d "$scratch/root.XXXXXXXX")
     assert_success 'explicit no-first-client creates no identities' \
         bash "$PROJECT_DIR/install.sh" --non-interactive --no-service --root "$root_empty" --endpoint 203.0.113.7 --no-first-client --port 8443 --archive "$archive"

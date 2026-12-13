@@ -81,6 +81,53 @@ if [[ $selected != failed-add-and-remove && $selected != concurrent-mutations ]]
     bash "$manager" doctor > "$scratch/doctor-endpoint" 2>&1 || true
     assert_success 'doctor still verifies state and manifest after an endpoint change' grep -q -F '[ok]   installed state and manifest' "$scratch/doctor-endpoint"
     assert_success 'doctor still matches config to state after an endpoint change' grep -q -F '[ok]   configuration matches installed state' "$scratch/doctor-endpoint"
+    # block-ru: switch, exceptions and the way back to the plain config.
+    generation=$(jq .generation "$state")
+    config_before=$(sha256sum < "$config")
+    assert_success 'block-ru status works while off' bash -c "bash '$manager' block-ru status | grep -q 'allowed (block-ru is off)'"
+    assert_failure 'block-ru off while off is refused' bash "$manager" block-ru off
+    assert_success 'block-ru on commits' bash "$manager" block-ru on
+    assert_eq "$((generation + 1))" "$(jq .generation "$state")" 'block-ru on advances the generation once'
+    assert_eq true "$(jq '.inbounds[0].sniffing.enabled' "$config")" 'block-ru on changes the config'
+    assert_failure 'block-ru on twice is refused' bash "$manager" block-ru on
+    assert_success 'a domain exception commits in lower case' bash "$manager" block-ru allow-domain Example.RU
+    assert_eq example.ru "$(jq -r '.blockRu.domains[0]' "$state")" 'the domain is stored in lower case'
+    assert_failure 'the same domain twice is refused' bash "$manager" block-ru allow-domain example.ru
+    for bad in 'geosite:cn' 'bad/host' 203.0.113.5 'пример.рф' ''; do
+        assert_failure "invalid domain exception '$bad' is refused" bash "$manager" block-ru allow-domain "$bad"
+    done
+    assert_success 'a client exception commits' bash "$manager" block-ru allow-client tablet
+    assert_failure 'an unknown client cannot be excepted' bash "$manager" block-ru allow-client absent
+    assert_failure 'the same client twice is refused' bash "$manager" block-ru allow-client tablet
+    assert_eq 1 "$(jq '[.inbounds[0].settings.clients[]|select(.email)]|length' "$config")" 'only the excepted client is labelled in the config'
+    bash "$manager" block-ru status > "$scratch/block-ru-status"
+    assert_success 'status lists the exceptions' grep -q -F -e 'Allowed domains: example.ru' "$scratch/block-ru-status"
+    bash "$manager" add ruguest > "$scratch/ru-add"
+    assert_success 'add prints the note for the user' grep -q -F 'Российские сайты и приложения через этот VPN не открываются' "$scratch/ru-add"
+    assert_success 'show prints the note too' bash -c "bash '$manager' show ruguest | grep -q -F 'Russian sites and apps do not open'"
+    assert_eq 1 "$(grep -c '^vless://' "$scratch/ru-add")" 'the note leaves one URI line'
+    assert_failure 'an excepted client gets no note' bash -c "bash '$manager' show tablet | grep -q -F 'Russian sites and apps'"
+    bash "$manager" block-ru allow-client ruguest > /dev/null
+    assert_success 'an excepted client can be removed' bash "$manager" remove ruguest
+    assert_eq '["tablet"]' "$(jq -c .blockRu.clients "$state")" 'removing a client drops its exception'
+    bash "$manager" doctor > "$scratch/doctor-ru" 2>&1 || true
+    assert_success 'doctor mentions the block' grep -q -F '[note] Russian destinations are blocked' "$scratch/doctor-ru"
+    assert_success 'doctor matches config to state with block-ru' grep -q -F '[ok]   configuration matches installed state' "$scratch/doctor-ru"
+    mkdir -p "$root/opt/xray-vps-kit-auto-update/lib"
+    printf 'old schema\n' > "$root/opt/xray-vps-kit-auto-update/lib/state-schema.jq"
+    bash "$manager" doctor > "$scratch/doctor-ru" 2>&1 || true
+    assert_success 'doctor warns about an outdated automatic updater' grep -q -F 'run auto-update.sh enable again' "$scratch/doctor-ru"
+    rm -r "$root/opt/xray-vps-kit-auto-update"
+    assert_success 'block-ru off commits' bash "$manager" block-ru off
+    assert_eq "$config_before" "$(sha256sum < "$config")" 'block-ru off restores the config byte for byte'
+    assert_failure 'no note while block-ru is off' bash -c "bash '$manager' show main-user | grep -q -F 'Russian sites and apps'"
+    assert_eq '["example.ru"]' "$(jq -c .blockRu.domains "$state")" 'exceptions survive block-ru off'
+    bash "$manager" block-ru remove-domain example.ru > /dev/null
+    assert_failure 'an absent domain cannot be removed' bash "$manager" block-ru remove-domain example.ru
+    bash "$manager" block-ru remove-client tablet > /dev/null
+    assert_eq false "$(jq 'has("blockRu")' "$state")" 'an unused setting leaves the state'
+    assert_failure 'block-ru needs a known action' bash "$manager" block-ru maybe
+    assert_failure 'block-ru on takes no argument' bash "$manager" block-ru on now
     # SNI and target change: probes TLS 1.3 + h2, updates state and config, keeps identities.
     generation=$(jq .generation "$state")
     tablet_before=$(jq -c '.clients[]|select(.name=="tablet")' "$state")

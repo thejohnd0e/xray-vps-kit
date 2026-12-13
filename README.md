@@ -173,6 +173,7 @@ git clone https://github.com/thejohnd0e/xray-vps-kit.git && cd xray-vps-kit
 | `--fp FP` | `chrome` | TLS fingerprint in the URI printed for the first client (same values as `xray-client --fp`; not stored) |
 | `--endpoint ADDR` | auto (IPv4 HTTPS lookup) | IPv4, IPv6 (without brackets) or DNS name written into client URIs |
 | `--ipv6` | off | also listen on IPv6 (one dual-stack socket on `::`) and open the IPv6 UFW rule |
+| `--block-ru` | off | refuse Russian sites and addresses for all clients, see [Blocking Russian destinations](#blocking-russian-destinations) |
 | `--restore` | | recreate the service from preserved config (after `uninstall --keep-config`) |
 | `--archive FILE` | download | local Xray-core archive; the pinned SHA256 is still checked |
 | `--non-interactive` | | use flags and defaults without questions |
@@ -271,6 +272,7 @@ xray-client doctor [--probe-target] [--probe-reality]  # health report (never pr
 xray-client ipv6 on|off                  # listen on IPv6 too (dual stack) or IPv4 only; restarts the service
 xray-client endpoint ADDR                # change the address written into client profiles after a server IP change (IPv4, IPv6 or DNS name); restarts the service
 xray-client sni DNS [--target HOST:PORT] # change REALITY SNI and target (probes TLS 1.3 + h2, restarts the service; re-import client profiles if SNI changes)
+xray-client block-ru on|off|status       # refuse Russian sites and addresses (off by default); on and off restart the service
 xray-client recover                      # undo a change cut short by a crash or power loss
 xray-client version                      # kit and Xray-core versions
 ```
@@ -296,6 +298,52 @@ xray-client version                      # kit and Xray-core versions
 xray-client add phone --fp firefox       # new client: URI and QR with the firefox fingerprint
 xray-client show phone --fp firefox      # the same profile later (the option is not stored)
 ```
+
+## Blocking Russian destinations
+
+The server has one address for both sides: clients connect to it, and sites see it as the visitor. If a
+client device has no split routing, Russian sites and apps opened through the VPN learn that address and
+may report it for blocking. `block-ru` makes the server refuse such connections. It is off by default.
+
+```bash
+xray-client block-ru on
+xray-client block-ru status
+xray-client block-ru allow-domain example.ru     # exception: this domain and its subdomains
+xray-client block-ru allow-client phone          # exception: everything for this client
+xray-client block-ru remove-domain example.ru
+xray-client block-ru remove-client phone
+xray-client block-ru off                         # the exceptions are kept for the next "on"
+```
+
+Every change restarts the service. On a new server `install.sh --block-ru` turns it on from the start.
+
+What is refused: names in `.ru`, `.su`, `.рф` and the other Russian zones, the `category-ru` site list, and
+every address that the `geoip:ru` list places in Russia, also when a foreign name leads to it. The lists
+come with Xray-core and are updated together with it. To recognise a site when the client sends only an
+address, Xray reads the name from the start of the connection (TLS, HTTP, QUIC); it is used only to choose
+the route and is not logged.
+
+A blocked site fails at once with a connection error. The server cannot show its own page instead: for an
+HTTPS site it would need that site's certificate. So tell the users beforehand. While the block is on,
+`xray-client add` and `show` print this text (in Russian and English) to send along with the profile, except for allowed clients:
+
+> Russian sites and apps do not open through this VPN. This is intentional: it protects the server from
+> being blocked. Turn on direct routing for Russia in the app, or turn the VPN off while using Russian
+> banks, state services and shops.
+
+Limits:
+
+- It lowers the risk, it does not remove it. A Russian service on foreign hosting that is missing from the
+  lists still sees the server, and an app can notice a VPN on the device without contacting the server.
+- For a client without split routing, Russian banks, shops and state services stop opening. The proper
+  fix is on the device: send `geoip:ru`, `geosite:category-ru` and the domains `ru`, `su`, `xn--p1ai`
+  directly, past the proxy (the routing settings of the client app). Such a client is not affected by the block.
+- A client that uses a Russian DNS server (for example Yandex DNS) through the tunnel loses name
+  resolution completely: choose another DNS server there.
+- Do not turn it on if the server itself is in Russia or is meant for reaching Russian sites from abroad.
+- Write non-Latin domains in punycode (`xn--...`).
+- If automatic core updates were enabled with an older kit, run `auto-update.sh enable` once more after
+  updating the kit; `doctor` reminds about it.
 
 ## Service and diagnostics
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `xray-client block-ru on|off|status` and `install.sh --block-ru`: optionally refuse Russian sites and addresses, so that clients without split routing do not show the server's address to them. Exceptions per domain and per client. While it is on, `add` and `show` also print a short explanation to forward to the user. Off by default; without it the server config does not change.
+- The geodata files of Xray-core are now installed next to the core (about 10 MB per installed version), so the first update to this version downloads the core archive again.
+
 ## 0.1.6
 
 - Fixed: `update.sh` and `uninstall.sh` refused with "Foreign or changed block-ping command" on servers where `block-ping` had been copied or linked by hand, as the README before 0.1.5 suggested. Published copies and links into the kit clone are now replaced by the managed link; unknown files are still refused.

@@ -17,6 +17,8 @@ import threading
 TARGETS = [("198.18.0.2", 8444), ("127.0.0.1", 8444)]
 ORIGINS = {
     ("93.184.216.34", 8080): "origin",
+    # An address inside geoip:ru for the block-ru case; it only exists in the namespace.
+    ("77.88.55.242", 8080): "russian",
     ("10.77.0.1", 8080): "private",
     ("127.0.0.1", 8081): "loopback",
     ("169.254.169.254", 8080): "metadata",

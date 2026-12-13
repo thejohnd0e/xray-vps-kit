@@ -50,9 +50,10 @@ xvk_install_locked() (
     else
         keys=$(xvk_new_keys "$temporary/bundle/xray") || exit 1
         jq -n --arg endpoint "$XVK_ENDPOINT" --argjson port "$XVK_PORT" --arg sni "$XVK_SNI" --arg target "$XVK_TARGET" \
-            --argjson keys "$keys" --arg kit "$kit" --arg core "$core_version" --arg bundle "$bundle" --arg sha "$digest" --argjson ipv6 "$XVK_IPV6" \
+            --argjson keys "$keys" --arg kit "$kit" --arg core "$core_version" --arg bundle "$bundle" --arg sha "$digest" --argjson ipv6 "$XVK_IPV6" --argjson block_ru "$XVK_BLOCK_RU" \
             '{schemaVersion:1,generation:1,transport:"reality-tcp",endpoint:$endpoint,port:$port,target:$target,serverName:$sni,
-            privateKey:$keys.privateKey,publicKey:$keys.publicKey,clients:[],installed:{kitVersion:$kit,coreVersion:$core,bundleId:$bundle,contentSha256:$sha},lastSuccessfulSnapshot:null} + (if $ipv6 then {ipv6:true} else {} end)' \
+            privateKey:$keys.privateKey,publicKey:$keys.publicKey,clients:[],installed:{kitVersion:$kit,coreVersion:$core,bundleId:$bundle,contentSha256:$sha},lastSuccessfulSnapshot:null} + (if $ipv6 then {ipv6:true} else {} end)
+            + (if $block_ru then {blockRu:{enabled:true,domains:[],clients:[]}} else {} end)' \
             > "$temporary/state.json" || exit 1
         chmod 600 "$temporary/state.json" || exit 1
         if [[ $XVK_NO_FIRST != true ]]; then

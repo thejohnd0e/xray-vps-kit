@@ -7,7 +7,7 @@ for module in common state render ownership firewall transaction service clients
 done
 
 usage() {
-    printf 'Usage: xray-client help|version|add NAME|list|show NAME|export NAME --output FILE|remove NAME|doctor|ipv6|endpoint ADDR|sni DNS|recover\n'
+    printf 'Usage: xray-client help|version|add NAME|list|show NAME|export NAME --output FILE|remove NAME|doctor|ipv6|endpoint ADDR|sni DNS|block-ru|recover\n'
 }
 
 help_text() {
@@ -29,6 +29,12 @@ xray-client: manage VLESS + REALITY clients (run as root)
   xray-client endpoint ADDR               set the address written into client profiles (after an IP change); restarts the service
   xray-client sni DNS [--target HOST:PORT]
                                           change REALITY SNI and target (probes TLS 1.3 + h2, restarts the service; re-import client profiles if SNI changes)
+  xray-client block-ru on|off|status      refuse Russian sites and addresses for all clients (off by default);
+                                          on and off restart the service
+  xray-client block-ru allow-domain|remove-domain DOMAIN
+  xray-client block-ru allow-client|remove-client NAME
+                                          exceptions: a domain with its subdomains, or a whole client;
+                                          each change restarts the service
   xray-client recover                     undo a change that was cut short by a crash or power loss
   xray-client version                     kit and Xray-core versions
   xray-client help                        this text
@@ -121,6 +127,15 @@ case ${1:-help} in
         (( $# == 2 )) || { (( $# == 4 )) && [[ $3 == --target ]] && xvk_require_value "$3" "$4"; } || { usage >&2; exit 1; }
         root=$(management_root) || exit 1
         xvk_client_sni "$root" "$2" "${4:-}" ;;
+    block-ru)
+        case ${2:-} in
+            on|off|status) (( $# == 2 )) || { usage >&2; exit 1; } ;;
+            allow-domain|remove-domain|allow-client|remove-client)
+                if (( $# != 3 )) || [[ -z $3 ]]; then usage >&2; exit 1; fi ;;
+            *) xvk_error 'Use: xray-client block-ru on|off|status, or allow-domain|remove-domain DOMAIN, or allow-client|remove-client NAME'; exit 1 ;;
+        esac
+        root=$(management_root) || exit 1
+        xvk_client_block_ru "$root" "$2" "${3:-}" ;;
     recover)
         (( $# == 1 )) || { usage >&2; exit 1; }
         root=$(management_root) || exit 1

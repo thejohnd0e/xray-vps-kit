@@ -53,7 +53,7 @@ xvk_client_mutate_locked() (
     # this invocation created is ever removed.
     trap 'if [[ -n ${stage:-} && $stage == "$cfg"/.stage.* ]]; then rm -rf -- "$stage"; fi' EXIT
     xvk_client_require_install "$root" || exit 1
-    case $operation in ipv6on|ipv6off|endpoint|sni) ;; *) xvk_validate_name "$name" || { xvk_error 'Invalid client name'; exit 1; } ;; esac
+    case $operation in ipv6on|ipv6off|endpoint|sni|block-ru-*) ;; *) xvk_validate_name "$name" || { xvk_error 'Invalid client name'; exit 1; } ;; esac
     case $operation in
         ipv6on)
             if [[ $(jq -r '.ipv6 // false' "$cfg/state.json") == true ]]; then xvk_error 'IPv6 is already enabled'; exit 1; fi
@@ -75,6 +75,7 @@ xvk_client_mutate_locked() (
                 xvk_error "Target $extra is this server's own Xray listener (a loop); for your own site pass --target with the local web server, for example 127.0.0.1:8443"; exit 1
             fi
             xvk_probe_target "$extra" "$name" || exit 1 ;;
+        block-ru-*) xvk_block_ru_check "$cfg/state.json" "$operation" "$name" || exit 1 ;;
         add)
             if jq -e --arg name "$name" 'any(.clients[]; .name==$name)' "$cfg/state.json" > /dev/null; then
                 xvk_error 'Client name already exists'; exit 1
@@ -92,6 +93,9 @@ xvk_client_mutate_locked() (
     }
     core="${root%/}/opt/xray-vps-kit/$bundle/xray"
     [[ -x $core ]] || { xvk_error 'Installed core is missing'; exit 1; }
+    if [[ $operation == block-ru-on && ! ( -f ${core%/*}/geoip.dat && -f ${core%/*}/geosite.dat ) ]]; then
+        xvk_error 'The installed Xray-core bundle has no geodata; run update.sh first'; exit 1
+    fi
     stage=$(mktemp -d "$cfg/.stage.XXXXXXXX") || exit 1
     chmod 700 "$stage" || exit 1
     umask 077
@@ -103,7 +107,8 @@ xvk_client_mutate_locked() (
             jq --argjson client "$client" '.generation+=1 | .clients += [$client]' \
                 "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
         remove)
-            jq --arg name "$name" '.generation+=1 | .clients |= map(select(.name!=$name))' \
+            jq --arg name "$name" '.generation+=1 | .clients |= map(select(.name!=$name))
+                | if has("blockRu") then .blockRu.clients -= [$name] else . end' \
                 "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
         ipv6on)
             jq '.generation+=1 | .ipv6=true' "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
@@ -111,6 +116,18 @@ xvk_client_mutate_locked() (
             jq --arg endpoint "$name" '.generation+=1 | .endpoint=$endpoint' "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
         sni)
             jq --arg sni "$name" --arg target "$extra" '.generation+=1 | .serverName=$sni | .target=$target' \
+                "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
+        block-ru-*)
+            jq --arg operation "${operation#block-ru-}" --arg value "$name" '.generation+=1
+                | .blockRu = ((.blockRu // {enabled:false,domains:[],clients:[]})
+                    | if $operation == "on" then .enabled=true
+                      elif $operation == "off" then .enabled=false
+                      elif $operation == "allow-domain" then .domains += [$value]
+                      elif $operation == "remove-domain" then .domains -= [$value]
+                      elif $operation == "allow-client" then .clients += [$value]
+                      else .clients -= [$value] end)
+                # Nothing left to remember: back to the plain state.
+                | if .blockRu == {enabled:false,domains:[],clients:[]} then del(.blockRu) else . end' \
                 "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
         ipv6off)
             jq '.generation+=1 | del(.ipv6)' "$cfg/state.json" > "$stage/etc/xray-vps-kit/state.json" || exit 1 ;;
@@ -173,6 +190,73 @@ xvk_client_sni() {
     [[ -n $sni ]] || { xvk_error 'Use: xray-client sni DNS [--target HOST:PORT]'; return 1; }
     [[ -n $target ]] || target="$sni:443"
     xvk_client_mutate "$root" sni "$sni" "$target"
+}
+
+# Refuses a block-ru change that is invalid or would change nothing.
+xvk_block_ru_check() {
+    local state=$1 operation=$2 value=$3 enabled
+    enabled=$(jq -r '.blockRu.enabled // false' "$state") || return 1
+    case $operation in
+        block-ru-on) [[ $enabled != true ]] || { xvk_error 'Russian destinations are already blocked'; return 1; } ;;
+        block-ru-off) [[ $enabled == true ]] || { xvk_error 'Russian destinations are not blocked'; return 1; } ;;
+        block-ru-allow-domain)
+            if [[ $value =~ ^[0-9.]+$ ]] || ! xvk_validate_host "$value"; then
+                xvk_error 'Invalid domain (write names such as .рф in punycode: xn--...)'; return 1
+            fi
+            ! jq -e --arg value "$value" '.blockRu.domains // [] | index($value)' "$state" > /dev/null || {
+                xvk_error 'This domain is already allowed'; return 1;
+            } ;;
+        block-ru-remove-domain)
+            jq -e --arg value "$value" '.blockRu.domains // [] | index($value)' "$state" > /dev/null || {
+                xvk_error 'This domain is not in the list of allowed domains'; return 1;
+            } ;;
+        block-ru-allow-client)
+            jq -e --arg value "$value" 'any(.clients[]; .name==$value)' "$state" > /dev/null || { xvk_error 'No such client'; return 1; }
+            ! jq -e --arg value "$value" '.blockRu.clients // [] | index($value)' "$state" > /dev/null || {
+                xvk_error 'This client is already allowed'; return 1;
+            } ;;
+        block-ru-remove-client)
+            jq -e --arg value "$value" '.blockRu.clients // [] | index($value)' "$state" > /dev/null || {
+                xvk_error 'This client is not in the list of allowed clients'; return 1;
+            } ;;
+        *) xvk_error 'Unsupported block-ru operation'; return 1 ;;
+    esac
+}
+
+# The optional daily core update runs its own copy of the kit libraries, which update.sh does not
+# refresh. A copy older than block-ru would reject the new state and stop updating the core.
+xvk_block_ru_auto_update_outdated() {
+    local schema="${1%/}/opt/xray-vps-kit-auto-update/lib/state-schema.jq"
+    [[ -f $schema ]] && ! grep -q blockRu "$schema"
+}
+
+xvk_block_ru_status() {
+    local root=${1%/} cfg
+    cfg="${root%/}/etc/xray-vps-kit"
+    xvk_client_require_install "$root" || return 1
+    jq -r '(.blockRu // {enabled:false,domains:[],clients:[]})
+        | "Russian destinations: " + (if .enabled then "blocked" else "allowed (block-ru is off)" end),
+          "Allowed domains: " + (if .domains == [] then "none" else .domains | join(", ") end),
+          "Allowed clients: " + (if .clients == [] then "none" else .clients | join(", ") end)' "$cfg/state.json"
+}
+
+# xray-client block-ru ...: refuse Russian destinations, so that Russian sites and apps of clients
+# without split routing do not see this server's address. Exceptions survive "off".
+xvk_client_block_ru() {
+    local root=${1%/} action=${2:-} value=${3:-}
+    case $action in
+        status) xvk_block_ru_status "$root" ;;
+        on|off) xvk_client_mutate "$root" "block-ru-$action" '' || return 1 ;;
+        allow-domain|remove-domain) xvk_client_mutate "$root" "block-ru-$action" "${value,,}" || return 1 ;;
+        allow-client|remove-client) xvk_client_mutate "$root" "block-ru-$action" "$value" || return 1 ;;
+        *) return 1 ;;
+    esac
+    if [[ $action != status ]]; then
+        xvk_block_ru_status "$root" || return 1
+        if xvk_block_ru_auto_update_outdated "$root"; then
+            xvk_error 'Automatic core updates run an older copy of the kit and will fail with this setting; run auto-update.sh enable again'
+        fi
+    fi
 }
 
 # Undo a change that was killed half way (power loss, SIGKILL): restores the snapshot

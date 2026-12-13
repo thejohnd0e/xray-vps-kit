@@ -60,7 +60,26 @@ if [[ $selected != malformed-state-and-future-transport ]]; then
     assert_success 'clash profile keeps the bare IPv6 address' grep -q -F 'server: "2001:db8::1"' <<< "$(xvk_render_profile "$scratch/state-v6.json" test-device chrome clash)"
     jq '.ipv6="yes"' "$scratch/state.json" > "$scratch/state-badv6.json"; chmod 600 "$scratch/state-badv6.json"
     assert_failure 'non-boolean ipv6 is rejected' xvk_state_validate "$scratch/state-badv6.json"
-    assert_success 'routing uses explicit IP blocks, no geo-data' jq -e '.routing.domainStrategy == "IPOnDemand" and (.routing.rules[0].ip | index("169.254.0.0/16") != null) and .inbounds[0].sniffing.enabled == false' "$scratch/config.json"
+    assert_success 'default routing uses explicit IP blocks, no geo-data' jq -e '.routing.domainStrategy == "IPOnDemand" and (.routing.rules[0].ip | index("169.254.0.0/16") != null) and .inbounds[0].sniffing.enabled == false' "$scratch/config.json"
+    # block-ru: off must not change a byte, on must be accepted by the real core with its geodata.
+    jq '.blockRu={enabled:false,domains:["kept.ru"],clients:["test-device"]}' "$scratch/state.json" > "$scratch/state-ru.json"; chmod 600 "$scratch/state-ru.json"
+    xvk_render_server "$scratch/state-ru.json" > "$scratch/config-ru.json"
+    assert_success 'disabled block-ru leaves the rendered config byte-identical' cmp -s "$scratch/config.json" "$scratch/config-ru.json"
+    jq '.blockRu.enabled=true' "$scratch/state-ru.json" > "$scratch/state-ru-on.json"; chmod 600 "$scratch/state-ru-on.json"
+    xvk_render_server "$scratch/state-ru-on.json" > "$scratch/config-ru.json"
+    assert_success 'real core accepts block-ru with exceptions' "$core" run -test -config "$scratch/config-ru.json"
+    assert_success 'every freedom outbound refuses private addresses at dial time' jq -e '[.outbounds[]|select(.protocol=="freedom")] | length==2 and all(.[]; .settings.finalRules[0].ip | index("169.254.0.0/16") != null)' "$scratch/config-ru.json"
+    assert_success 'geoip is checked on the dialed address, not in routing' jq -e '([.routing.rules[].ip // [] | .[]] | index("geoip:ru")) == null and (.outbounds[0].settings.finalRules[1].ip == ["geoip:ru"]) and .routing.domainStrategy == "AsIs"' "$scratch/config-ru.json"
+    assert_failure 'client names do not reach the server config' grep -q test-device "$scratch/config-ru.json"
+    jq '.blockRu={enabled:true,domains:[],clients:[]}' "$scratch/state.json" > "$scratch/state-ru-on.json"; chmod 600 "$scratch/state-ru-on.json"
+    xvk_render_server "$scratch/state-ru-on.json" > "$scratch/config-ru.json"
+    assert_success 'real core accepts block-ru without exceptions' "$core" run -test -config "$scratch/config-ru.json"
+    assert_eq 2 "$(jq '.routing.rules|length' "$scratch/config-ru.json")" 'no empty exception rules are rendered'
+    for filter in '.blockRu=true' '.blockRu.enabled="yes"' '.blockRu.domains=["Bad.ru"]' '.blockRu.domains=["geosite:cn"]' \
+        '.blockRu.domains=["a.ru","a.ru"]' '.blockRu.clients=["absent"]' '.blockRu.extra=1' '.unknown=1'; do
+        jq "$filter" "$scratch/state-ru-on.json" > "$scratch/state-ru-bad.json"; chmod 600 "$scratch/state-ru-bad.json"
+        assert_failure "state is rejected: $filter" xvk_state_validate "$scratch/state-ru-bad.json"
+    done
     for client_count in 0 2; do
         if [[ $client_count == 0 ]]; then
             jq '.clients=[]' "$scratch/state.json" > "$scratch/changed.json"

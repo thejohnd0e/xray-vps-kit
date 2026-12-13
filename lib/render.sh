@@ -43,14 +43,29 @@ xvk_render_profile() {
     fi
 }
 
+# With blockRu enabled (xray-client block-ru) Russian destinations are refused twice: by name in
+# the routing rules (sniffing supplies the name when a client sends only an address), and by the
+# address really dialed in the finalRules of the outbound. geoip must not be a routing rule: for
+# a sniffed connection Xray would judge the address the claimed name resolves to, not the real
+# one. For the same reason domainStrategy is AsIs then and finalRules repeat the private ranges.
+# A state without the setting renders exactly the config of earlier kit versions.
 xvk_render_server() {
     local state=$1
     xvk_state_validate "$state" || return 1
-    jq '{
+    jq '["0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8",
+        "169.254.0.0/16","172.16.0.0/12","192.168.0.0/16","224.0.0.0/4","240.0.0.0/4",
+        "::/128","::1/128","fc00::/7","fe80::/10","fec0::/10","ff00::/8"] as $private |
+    (if (.blockRu.enabled // false) then .blockRu else null end) as $ru |
+    # Neutral labels instead of client names: Xray may write them to its log.
+    (if $ru then $ru.clients | to_entries | map({key:.value,value:"block-ru-exempt-\(.key)"}) | from_entries
+        else {} end) as $exempt |
+    def refuse($ip): {action:"block",ip:$ip,delay:0,logLevel:"none"};
+    {
         log: {access:"none",loglevel:"warning"},
         inbounds: [{
             tag:"vless-in", listen:"0.0.0.0", port:.port, protocol:"vless",
-            settings: {clients:[.clients[] | {id:.uuid,flow:"xtls-rprx-vision"}],decryption:"none"},
+            settings: {clients:[.clients[] | {id:.uuid,flow:"xtls-rprx-vision"}
+                + (if $exempt[.name] then {email:$exempt[.name]} else {} end)],decryption:"none"},
             streamSettings: {network:"raw",security:"reality",realitySettings:{
                 show:false,target:.target,xver:0,serverNames:[.serverName],
                 privateKey:.privateKey,
@@ -58,17 +73,24 @@ xvk_render_server() {
                 # VLESS has no identities. Empty SID creates no VLESS user.
                 shortIds:(if (.clients|length)==0 then [""] else [.clients[].shortId] end)
             }},
-            sniffing:{enabled:false}
+            sniffing:(if $ru then {enabled:true,destOverride:["http","tls","quic"],routeOnly:true} else {enabled:false} end)
         }],
-        outbounds: [
-            {tag:"direct",protocol:"freedom",settings:{domainStrategy:"UseIP"}},
+        outbounds: ([
+            {tag:"direct",protocol:"freedom",settings:({domainStrategy:"UseIP"}
+                + (if $ru then {finalRules:[refuse($private),refuse(["geoip:ru"])]} else {} end))},
             {tag:"blocked",protocol:"blackhole",settings:{}}
-        ],
-        routing: {domainStrategy:"IPOnDemand",rules:[{
-            type:"field",inboundTag:["vless-in"],outboundTag:"blocked",
-            ip:["0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8",
-                "169.254.0.0/16","172.16.0.0/12","192.168.0.0/16","224.0.0.0/4","240.0.0.0/4",
-                "::/128","::1/128","fc00::/7","fe80::/10","fec0::/10","ff00::/8"]
-        }]}
+        ] + (if $ru then [{tag:"direct-ru",protocol:"freedom",
+            settings:{domainStrategy:"UseIP",finalRules:[refuse($private)]}}] else [] end)),
+        routing: {domainStrategy:(if $ru then "AsIs" else "IPOnDemand" end),rules:([{
+            type:"field",inboundTag:["vless-in"],outboundTag:"blocked",ip:$private
+        }] + (if $ru then
+            (if ($exempt|length) > 0 then [{type:"field",inboundTag:["vless-in"],outboundTag:"direct-ru",user:[$exempt[]]}] else [] end)
+            + (if ($ru.domains|length) > 0 then [{type:"field",inboundTag:["vless-in"],outboundTag:"direct-ru",
+                domain:[$ru.domains[] | "domain:" + .]}] else [] end)
+            # The national zones: .ru .su, then the punycode of .рф .рус .москва .дети
+            + [{type:"field",inboundTag:["vless-in"],outboundTag:"blocked",
+                domain:["domain:ru","domain:su","domain:xn--p1ai","domain:xn--p1acf","domain:xn--80adxhks",
+                    "domain:xn--d1acj3b","domain:moscow","domain:tatar","geosite:category-ru"]}]
+            else [] end))}
     }' "$state"
 }

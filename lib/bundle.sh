@@ -4,8 +4,8 @@ xvk_bundle_build() (
     set -euo pipefail
     local source=$1 archive=$2 destination=$3 file
     if [[ -d $archive ]]; then
-        # An installed bundle of the very same core: reuse its binary and license.
-        cp -- "$archive/xray" "$archive/LICENSE-Xray-core" "$destination/" || exit 1
+        # An installed bundle of the very same core: reuse its binary, license and geodata.
+        cp -- "$archive/xray" "$archive/LICENSE-Xray-core" "$archive/geoip.dat" "$archive/geosite.dat" "$destination/" || exit 1
     else
         xvk_release_extract "$source/releases/xray.lock.json" "$XVK_ARCH" "$archive" "$destination" || exit 1
         mv "$destination/LICENSE" "$destination/LICENSE-Xray-core" || exit 1

@@ -44,11 +44,12 @@ xvk_update_validate_checkout() {
 # Prints the installed bundle directory when it holds exactly the core the effective lock
 # pins (same version and archive SHA256) and still matches its recorded content digest,
 # so the update can reuse that binary instead of downloading the same archive again.
+# Bundles of kits before 0.1.7 have no geodata and are therefore not reusable.
 xvk_update_reusable_core() (
     set -euo pipefail
     local root=$1 lock=$2 bundle
     bundle=$(readlink -f -- "$root/opt/xray-vps-kit/current") || exit 1
-    xvk_no_symlink_path "$bundle" && [[ -f $bundle/xray && -f $bundle/LICENSE-Xray-core && -f $bundle/releases/xray.lock.json ]] || exit 1
+    xvk_no_symlink_path "$bundle" && [[ -f $bundle/xray && -f $bundle/LICENSE-Xray-core && -f $bundle/geoip.dat && -f $bundle/geosite.dat && -f $bundle/releases/xray.lock.json ]] || exit 1
     [[ $(jq -r --arg arch "$XVK_ARCH" '.version + " " + .assets[$arch].sha256' "$lock") == \
         "$(jq -r --arg arch "$XVK_ARCH" '.version + " " + .assets[$arch].sha256' "$bundle/releases/xray.lock.json")" ]] || exit 1
     [[ $(xvk_bundle_content_digest "$bundle") == "$(jq -r .installed.contentSha256 "$root/etc/xray-vps-kit/state.json")" ]] || exit 1

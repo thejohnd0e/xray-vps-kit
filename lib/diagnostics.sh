@@ -30,7 +30,27 @@ URI:
 
 QR code:
 ' "$name" "$uri"
-    xvk_client_show_qr "$root" "$name" "$fp"
+    xvk_client_show_qr "$root" "$name" "$fp" || return 1
+    xvk_block_ru_user_note "$cfg/state.json" "$name"
+}
+
+# With block-ru on, a text to forward together with the profile: without it the user only sees
+# sites failing. HTTPS leaves no way to show an explanation in the browser itself.
+xvk_block_ru_user_note() {
+    local state=$1 name=$2
+    jq -e --arg name "$name" '(.blockRu.enabled // false) and (.blockRu.clients | index($name) == null)' "$state" > /dev/null || return 0
+    cat <<'NOTE'
+
+Send this to the user together with the profile (block-ru is on):
+
+  Российские сайты и приложения через этот VPN не открываются. Это сделано специально,
+  чтобы сервер не заблокировали. Включите в приложении маршрутизацию «Россия напрямую»
+  или отключайте VPN на время работы с банком, Госуслугами и магазинами.
+
+  Russian sites and apps do not open through this VPN. This is intentional: it protects the
+  server from being blocked. Turn on direct routing for Russia in the app, or turn the VPN off
+  while using Russian banks, state services and shops.
+NOTE
 }
 
 xvk_client_export() {
@@ -186,6 +206,12 @@ xvk_client_doctor() {
     if [[ -f $root/var/lib/xray-vps-kit-auto-update/last-run.json ]]; then
         value=$(jq -r '"last automatic update check: \(.outcome) at \(.timestamp)"' "$root/var/lib/xray-vps-kit-auto-update/last-run.json" 2> /dev/null) || value=''
         [[ -z $value ]] || note "$value"
+    fi
+    if [[ $(jq -r '.blockRu.enabled // false' "$cfg/state.json" 2> /dev/null) == true ]]; then
+        note 'Russian destinations are blocked for clients (see: xray-client block-ru status)'
+    fi
+    if [[ $(jq -r 'has("blockRu")' "$cfg/state.json" 2> /dev/null) == true ]] && xvk_block_ru_auto_update_outdated "$root"; then
+        note 'automatic core updates run an older copy of the kit and fail with block-ru; run auto-update.sh enable again'
     fi
     if [[ $probe_target == true ]]; then
         local target sni
