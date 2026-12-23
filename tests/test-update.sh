@@ -92,6 +92,37 @@ if [[ $selected == all || $selected == manual-block-ping ]]; then
     done
     root=$(mktemp -d "$scratch/manual-uninstall.XXXXXXXX")
     install_test_root "$root"
+    # awg-vps-kit installs the same tool and overwrites the managed link with its copy.
+    make_legacy_core_runtime "$root"
+    command="$root/usr/local/bin/block-ping"
+    bash "$fixture/update.sh" --root "$root" --archive "$archive" > /dev/null
+    overwrite_block_ping() { rm "$command"; install -m 755 "$PROJECT_DIR/block-ping" "$command"; }
+    # shellcheck disable=SC2016
+    ownership_verifies() {
+        bash -c 'for module in common state release render ownership; do source "$1/lib/$module.sh"; done
+            xvk_ownership_verify "$2" "$2"' _ "$PROJECT_DIR" "$root"
+    }
+    overwrite_block_ping
+    assert_success 'a copy over the managed link is not drift' ownership_verifies
+    assert_success 'clients can be added with a copy over the managed link' bash "$root/usr/local/bin/xray-client" add after-overwrite
+    assert_eq '../../../opt/xray-vps-kit/current/block-ping' "$(readlink "$command")" 'the client change restores the managed link'
+    assert_success 'ownership verifies after the link is restored' ownership_verifies
+    overwrite_block_ping
+    printf '\n' >> "$command"
+    assert_failure 'an unknown file over the managed link is still drift' ownership_verifies
+    overwrite_block_ping
+    printf '9.9.9\n' > "$fixture/VERSION"
+    assert_success 'update proceeds with a copy over the managed link' bash "$fixture/update.sh" --root "$root" --archive "$archive"
+    assert_eq '../../../opt/xray-vps-kit/current/block-ping' "$(readlink "$command")" 'the update restores the managed link'
+    overwrite_block_ping
+    assert_success 'rollback proceeds with a copy over the managed link' bash "$fixture/update.sh" --root "$root" --rollback
+    assert_success 'ownership verifies after the rollback' ownership_verifies
+    overwrite_block_ping
+    assert_success 'uninstall accepts a copy over the managed link' bash "$PROJECT_DIR/uninstall.sh" --root "$root" --yes
+    assert_failure 'uninstall removes the copy' test -e "$command"
+
+    root=$(mktemp -d "$scratch/manual-uninstall.XXXXXXXX")
+    install_test_root "$root"
     make_legacy_core_runtime "$root"
     install -m 755 "$PROJECT_DIR/block-ping" "$root/usr/local/bin/block-ping"
     assert_success 'uninstall accepts a manual block-ping copy' bash "$PROJECT_DIR/uninstall.sh" --root "$root" --yes

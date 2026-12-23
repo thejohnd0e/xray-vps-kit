@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8
+
+- Pinned Xray-core moves from v26.11.9 to v26.12.22.
+- Fixed: `xray-client doctor --probe-reality` was always reported as skipped with Xray-core v26.12.22, which no longer accepts the nested `vnext` client format. Servers whose core was updated automatically need this kit version for the probe; the VPN itself and existing profiles are not affected.
+- Fixed: on servers that also run awg-vps-kit, its installer or updater puts its own copy of `block-ping` over this kit's link. That made `doctor` report a damaged installation and stopped `update.sh`, client changes and automatic core updates. A known published copy is now accepted and replaced by the managed link at the next change; unknown files are still refused.
+
 ## 0.1.7
 
 - `xray-client block-ru on|off|status` and `install.sh --block-ru`: optionally refuse Russian sites and addresses, so that clients without split routing do not show the server's address to them. Exceptions per domain and per client. While it is on, `add` and `show` also print a short explanation to forward to the user. Off by default; without it the server config does not change.

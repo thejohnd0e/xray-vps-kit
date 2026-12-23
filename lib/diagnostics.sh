@@ -96,8 +96,8 @@ xvk_client_probe_reality() (
     (umask 077; jq --argjson socks "$socks" '. as $s | .clients[0] as $c | {
         log: {loglevel:"warning"},
         inbounds: [{listen:"127.0.0.1",port:$socks,protocol:"socks",settings:{auth:"noauth",udp:false}}],
-        outbounds: [{protocol:"vless",settings:{vnext:[{address:"127.0.0.1",port:$s.port,
-            users:[{id:$c.uuid,encryption:"none",flow:"xtls-rprx-vision"}]}]},
+        outbounds: [{protocol:"vless",settings:{address:"127.0.0.1",port:$s.port,
+            id:$c.uuid,encryption:"none",flow:"xtls-rprx-vision"},
             streamSettings:{network:"tcp",security:"reality",realitySettings:{
                 serverName:$s.serverName,fingerprint:"chrome",publicKey:$s.publicKey,
                 shortId:$c.shortId,spiderX:""}}}]

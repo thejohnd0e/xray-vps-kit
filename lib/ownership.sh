@@ -7,7 +7,9 @@ xvk_block_ping_link_target() { printf '%s\n' '../../../opt/xray-vps-kit/current/
 # Before 0.1.5 the README told operators to put block-ping into PATH by hand. Such a command is
 # recognized by a link into the kit clone or by the digest of a published version (add the new
 # digest whenever block-ping changes; the update suite checks the current one). It is not
-# owned: it counts as absent, and an update replaces it with the managed link.
+# owned: it counts as absent, and an update replaces it with the managed link. When the
+# ownership manifest records the managed link, another kit (awg-vps-kit installs the same tool)
+# has put its copy over it: that counts as the link, and the next transaction restores it.
 xvk_legacy_block_ping() {
     local root=${1%/} link
     link="$root/usr/local/bin/block-ping"
@@ -23,17 +25,27 @@ xvk_legacy_block_ping() {
     return 1
 }
 
+xvk_block_ping_link_recorded() {
+    local manifest=${1%/}/etc/xray-vps-kit/ownership.json
+    [[ -f $manifest && ! -L $manifest ]] || return 1
+    jq -e --arg target "$(xvk_block_ping_link_target)" \
+        'any(.links[]?; .path=="usr/local/bin/block-ping" and .target==$target)' "$manifest" > /dev/null 2>&1
+}
+
 # Empty output means absent; any existing foreign file/link is an error. Never
 # dereference the leaf: stages and retained snapshots may have dangling links.
 xvk_owned_link_entry() {
     local root=${1%/} rel=$2 target=$3 label=$4 link
     link="$root/$rel"
     [[ -e $link || -L $link ]] || return 0
-    if [[ $rel == usr/local/bin/block-ping ]] && xvk_legacy_block_ping "$root"; then return 0; fi
     xvk_no_symlink_path "$root/usr/local/bin" || return 1
-    [[ -L $link && $(readlink "$link") == "$target" && $(stat -c %u "$link") == "$EUID" ]] || {
-        xvk_error "Foreign or changed $label command: $link"; return 1;
-    }
+    if [[ $rel == usr/local/bin/block-ping ]] && xvk_legacy_block_ping "$root"; then
+        xvk_block_ping_link_recorded "$root" || return 0
+    else
+        [[ -L $link && $(readlink "$link") == "$target" && $(stat -c %u "$link") == "$EUID" ]] || {
+            xvk_error "Foreign or changed $label command: $link"; return 1;
+        }
+    fi
     jq -cn --arg path "$rel" --arg target "$target" --argjson uid "$EUID" \
         '{path:$path,target:$target,uid:$uid}'
 }
@@ -75,7 +87,7 @@ xvk_core_link_sync() {
     elif [[ -z $wanted_xray && -n $current_xray ]]; then
         rm -- "$destination/usr/local/bin/xray" || return 1
     fi
-    if [[ -n $wanted_bp && -z $current_bp ]]; then
+    if [[ -n $wanted_bp ]] && { [[ -z $current_bp ]] || xvk_legacy_block_ping "$destination"; }; then
         if xvk_legacy_block_ping "$destination"; then rm -- "$destination/usr/local/bin/block-ping" || return 1; fi
         xvk_no_symlink_path "$destination/usr/local/bin" &&
             ln -sT -- "$(xvk_block_ping_link_target)" "$destination/usr/local/bin/block-ping" || return 1

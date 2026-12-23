@@ -35,15 +35,13 @@ def build(uri: str, socks_port: int, uuid: str | None, short_id: str | None, pub
         "outbounds": [{
             "protocol": "vless",
             "tag": unquote(parts.fragment) or "proxy",
-            "settings": {"vnext": [{
+            "settings": {
                 "address": parts.hostname,
                 "port": parts.port,
-                "users": [{
-                    "id": uuid or unquote(parts.username),
-                    "encryption": "none",
-                    "flow": query["flow"],
-                }],
-            }]},
+                "id": uuid or unquote(parts.username),
+                "encryption": "none",
+                "flow": query["flow"],
+            },
             "streamSettings": {
                 "network": "tcp",
                 "security": "reality",
